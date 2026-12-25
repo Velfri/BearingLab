@@ -1,3 +1,5 @@
+import {applyProfile,preferences,normalizeFlags} from './profile.js'
+import {printerPanel} from './printer-ui.js'
 import {hasBalls,radial,fitPreset,extra,printBed} from './print.js'
 import {sourceControl,guide} from './guide.js'
 import {build,preset,slugs,names,sub,TAU,num} from './model.js'
@@ -10,7 +12,9 @@ import {mf,stl} from './meshfiles.js'
 import {icon} from './icons.js'
 const $=id=>document.getElementById(id),all=q=>[...document.querySelectorAll(q)],on=(id,fn)=>$(id).onclick=fn
 const dlg=document.querySelector('dialog'),body=$('content')
-let v=preset(),m,view,tab=0,mode='3d',inch=false,theme='blueprint',undo=[],redo=[],run=false,direction=1,time=0,fileName='Підшипник 01'
+const prefs=preferences()
+const initial=t=>applyProfile(preset(t),prefs.profile)
+let v=initial(0),m,view,tab=0,mode='3d',inch=false,theme='blueprint',undo=[],redo=[],run=false,direction=1,time=0,fileName='Підшипник 01'
 let flags={filter:'all',cut:false,explode:false},timer,scale=1,pan=[0,0],format='3mf'
 const cache={}
 const units=()=>inch?'in':'мм',value=x=>num(inch?x/25.4:x),mm=x=>value(x)+' '+units()
@@ -47,26 +51,64 @@ function field(k){
 }
 const fields=(...keys)=>keys.map(field).join('')
 function record(){undo.push({...v});if(undo.length>80)undo.shift();redo=[]}
-function history(a,b){if(!a.length)return;b.push(v);v=a.pop();tab=0;flags.filter='all';refresh()}
+function history(a,b){if(!a.length)return;const type=v.type;b.push(v);v=a.pop();if(type!==v.type)tab=0;flags.filter='all';refresh()}
 on('undo',()=>history(undo,redo));on('redo',()=>history(redo,undo))
 function set(k,x){
  const lo=k==='n'?3:['edge','gap','P','depth'].includes(k)?0:.001
- x=Math.max(lo,Math.min(k==='n'?100:2000,k==='n'?Math.round(x):+x.toFixed(6)))
+ x=['snap','cage'].includes(k)?Number(Boolean(x)):Math.max(lo,Math.min(k==='n'?100:2000,k==='n'?Math.round(x):+x.toFixed(6)))
  if(!Number.isFinite(x)||x===v[k])return
  record()
+ if(k==='d'&&v.type===5)v.shaft=Math.max(.001,+(v.shaft+x-v.d).toFixed(6))
  if(k==='ball'&&![2,3].includes(v.type)){
   v.groove=+(v.groove*x/v.ball).toFixed(6);v.depth=+(v.depth*x/v.ball).toFixed(6)
  }
  v[k]=x;flags.filter='all'
 }
-function panel(){
+function workspace(printer){
+ $('design').hidden=printer;$('printer').hidden=!printer
+ $('printerTab').setAttribute('aria-pressed',String(printer))
+ $('modelTab').setAttribute('aria-pressed',String(!printer))
+}
+on('modelTab',()=>workspace(false))
+on('printerTab',()=>workspace(true))
+function updateProject(profile,keys){
+ const next=applyProfile(v,profile,keys)
+ if(!Object.keys(next).some(k=>v[k]!==next[k]))return
+ record();v=next;refresh()
+}
+printerPanel({prefs,download,notice:toast,update(profile,keys){
+ for(const k of Object.keys(cache))cache[k]=applyProfile(cache[k],profile,keys)
+ updateProject(profile,keys)
+},apply(){
+ updateProject(prefs.profile)
+ toast(m?'Зазори профілю застосовано. Розміри й фіксацію збережено.':'Перевірте розміри для цих зазорів.')
+}})
+// Keep an adjacent button or checkbox mounted while an input loses focus.
+// Replacing it on change can swallow the click between pointerdown and click.
+function fieldsHTML(html,keepControls){
+ const box=$('fields')
+ if(!keepControls){box.innerHTML=html;return}
+ const tpl=document.createElement('template');tpl.innerHTML=html
+ const elems=[...box.children],count=tpl.content.childElementCount
+ for(const [i,el] of [...tpl.content.children].entries()){
+  const prev=elems[i],input=el.querySelector('input')
+  if(input&&prev?.querySelector('input')?.id===input.id){
+   const old=prev.querySelector('input')
+   if(old.type==='checkbox')old.checked=input.checked
+   else old.value=input.value
+  }else if(prev)prev.replaceWith(el)
+  else box.append(el)
+ }
+ for(const el of elems.slice(count))el.remove()
+}
+function panel(keepControls=false){
  const t=v.type,roller=[2,3].includes(t)
  $('kind').innerHTML=pict(t)+'<div>'+names[t]+'<small>'+sub[t]+'</small></div>'+icon('chev')
  $('unit').textContent=units()
  const tabs=t===5?['Розміри','Посадка','Стопор']:['Розміри','Зазори','Сепаратор']
- tabs.push('Друк')
- $('tabs').innerHTML=tabs.map((s,i)=>'<button data-tab="'+i+'" class="'+(i===tab?'active':'')+'">'+s+'</button>').join('')
- all('[data-tab]').forEach(b=>b.onclick=()=>{tab=+b.dataset.tab;panel();document.querySelector('aside').scrollTop=0})
+ tabs.push('Збірка')
+ if(!keepControls)$('tabs').innerHTML=tabs.map((s,i)=>'<button data-tab="'+i+'" class="'+(i===tab?'active':'')+'">'+s+'</button>').join('')
+ all('[data-tab]').forEach(b=>b.onclick=()=>{const sc=$('design'),pin=sc.scrollTop>0;tab=+b.dataset.tab;panel();sc.scrollTop=pin?document.querySelector('.pick').offsetHeight:0})
  let html=''
  if(!tab){
   html=head('Габарити')+fields('d','D','B')
@@ -74,9 +116,10 @@ function panel(){
   else html+=head(roller?t===3?'Голки':'Ролики':'Кульки')+(roller?'':sourceControl(v))+field('ball')+(roller?field('len'):'')+field('n')+(t===1||t===6?field('rows'):'')+(t===6?field('angle')+note('Схема O · радіальне навантаження і осьове в обидва боки. Міцність друкованих деталей не розрахована.'):'')
   if(t!==5)html+=toggle('Автоматичне коло центрів','auto',!v.P)+(v.P?field('P'):read('Діаметр кола',mm((v.d+v.D)/2)))
  }else if(tab===1){
-  if(t===5)html=head('Вал і втулка')+fields('d','shaft')+note('Вал враховано лише для обчислення зазору. Розміри монтажної панелі вказані на вкладці «Друк».')
-  else html=head('Внутрішній зазор')+field('gap')+note(t===4?'Осьовий проміжок на кожній шайбі становить G / 4. Вільний хід залежить також від посадки стопора.':'Номінальний радіальний хід кільця. Радіальний запас на доріжку становить G / 4.')+head('Кромки та доріжки')+field('edge')+(roller?'':fields('depth','groove')+note('При зміні діаметра кульки глибина й радіус жолоба змінюються пропорційно.'))
- }else if(tab===3){html=guide(v,m,{mm,head,note,read})}else{
+  if(t===5)html=head('Вал і втулка')+fields('d','shaft')+note('Вал враховано лише для обчислення зазору. Розміри монтажної панелі вказані на вкладці «Збірка».')
+  else html=head('Зазор цієї моделі')+field('gap')+note(t===4?'Осьовий проміжок на кожній шайбі становить G / 4. Вільний хід залежить також від посадки стопора.':'Номінальний радіальний хід кільця. Радіальний запас на доріжку становить G / 4.')+head('Кромки та доріжки')+field('edge')+(roller?'':fields('depth','groove')+note('При зміні діаметра кульки глибина й радіус жолоба змінюються пропорційно.'))
+  html+=note('Тут змінюється тільки цей підшипник. Спільні зазори задайте на вкладці «Принтер».')
+ }else if(tab===3){html=guide(v,m,{mm,head,note,read},prefs.profile)}else{
   html=t===5?'':head(t===4?'Плоский сепаратор':'Корончастий сепаратор')+toggle('Додати до збірки','cage',v.cage)
   if(v.cage&&t!==5){
    if(radial(t))html+=toggle('Защіпки на кульках','snap',v.snap)
@@ -98,23 +141,29 @@ function panel(){
   else html+=read('Між сусідніми тілами',mm(m.space))+read('Мін. стінка кільця',mm(Math.min(...m.thick)))
   html+='</div>'
  }
- $('fields').innerHTML=html
+ fieldsHTML(html,keepControls)
  function tune(i){
   const old=v
-  record();v=fitPreset(v,i);flags.filter='all';refresh()
+  record();v=fitPreset(v,i,prefs.profile);flags.filter='all';refresh()
   toast('Параметри друку застосовано.'+(v.D!==old.D||v.B!==old.B?' Нові габарити Ø'+mm(v.D)+' × '+mm(v.B):v.n!==old.n?' У ряду '+old.n+' → '+v.n+'.':''))
  }
- for(const b of all('[data-source]'))b.onclick=()=>{if(+b.dataset.source!==v.source||!v.snap)tune(+b.dataset.source)}
+ for(const b of all('[data-source]'))b.onclick=()=>{const source=+b.dataset.source
+  if(source===v.source)return
+  record()
+  const hook=v.hook===(v.source?.26:.3)?(source?.26:.3):v.hook
+  v=applyProfile({...v,source,hook},prefs.profile,['ball','ready','ballPocket','readyPocket','air'])
+  flags.filter='all';refresh()}
+ if($('openPrinter'))on('openPrinter',()=>workspace(true))
  if($('tunePrint'))on('tunePrint',()=>tune(v.source))
  if($('snap'))$('snap').onchange=e=>{set('snap',+e.target.checked);refresh()}
  if($('auto'))$('auto').onchange=e=>{set('P',e.target.checked?0:(v.d+v.D)/2);refresh()}
  if($('cage'))$('cage').onchange=e=>{set('cage',+e.target.checked);refresh()}
  for(const el of all('input[data-key]')){
   const k=el.dataset.key
-  el.onchange=()=>{if(el.value!=='')set(k,el.valueAsNumber*(inch&&!['n','angle'].includes(k)?25.4:1));refresh()}
+  el.onchange=()=>{if(el.value!=='')set(k,el.valueAsNumber*(inch&&!['n','angle'].includes(k)?25.4:1));refresh(true)}
   el.onkeydown=e=>{if(e.key==='Enter')el.blur();if(e.key==='Escape'){el.value=v[k]/(inch&&!['n','angle'].includes(k)?25.4:1);el.blur()}}
  }
- for(const b of all('[data-k]'))b.onclick=()=>{let k=b.dataset.k;set(k,v[k]+defs[k][2]*Number(b.dataset.d));refresh()}
+ for(const b of all('[data-k]'))b.onclick=()=>{let k=b.dataset.k;set(k,v[k]+defs[k][2]*Number(b.dataset.d));refresh(true)}
 }
 function metrics(){
  let info=[['dia','Отвір',mm(v.d)],['ruler',v.type===5&&m?.lock?'Корпус без фланця':'Габарити',value(v.D)+' × '+mm(v.B)],['orbit',v.type===5?'Стінка':'Тіла кочення',v.type===5?mm((v.D-v.d)/2):v.n*(v.type===1||v.type===6?2:1)+' шт.'],['tune',v.type===4?'Осьовий зазор':v.type===5?'Зазор на валу':'Радіальний зазор',mm(m?.gap||0)]]
@@ -138,7 +187,7 @@ function show(rebuilt=false){
   transform()
  }else if(m&&!rebuilt)view.configure(flags)
 }
-function refresh(){
+function refresh(keepControls=false){
  let error=''
  try{m=build(v)}catch(e){m=null;error=e.message;play(false)}
  $('errors').textContent=error||m.notes.join(' ')
@@ -149,7 +198,7 @@ function refresh(){
  $('part').innerHTML='<option value="all">Уся збірка</option>'+(m?m.parts.map(g=>'<option value="'+g.id+'">'+g.name+'</option>').join(''):'')
  $('part').value=flags.filter
  $('title').textContent=fileName
- panel();metrics()
+ panel(keepControls);metrics()
  if(view)view.rebuild(m,v,flags)
  $('model').style.opacity=m?1:0
  show(true)
@@ -158,24 +207,24 @@ function refresh(){
 function doc(){return {BearingLab:1,name:fileName,params:v}}
 function choose(p){
  cache[v.type]=v;record();v={...p};tab=0;flags={filter:'all',cut:false,explode:false};play(false);fit();refresh()
- document.querySelector('aside').scrollTop=0
+ workspace(false);$('design').scrollTop=0
 }
 on('kind',()=>{
  dialog('Тип підшипника','<div class="catalog">'+names.map((s,i)=>'<button class="sample '+(v.type===i?'active':'')+'" data-type="'+i+'">'+pict(i)+s+'<small>'+sub[i]+'</small></button>').join('')+'</div>')
- all('[data-type]').forEach(b=>b.onclick=()=>{dlg.close();const t=+b.dataset.type;if(t!==v.type)choose(cache[t]||preset(t))})
+ all('[data-type]').forEach(b=>b.onclick=()=>{dlg.close();const t=+b.dataset.type;if(t!==v.type)choose(cache[t]||initial(t))})
 })
 on('examples',()=>{
- let list=[fitPreset({...preset(),d:12,D:28,B:10,ball:5.5,n:6,depth:.9,groove:2.95,edge:.3},1),...names.map((_,i)=>preset(i))]
+ let list=[fitPreset({...preset(),d:12,D:28,B:10,ball:5.5,n:6,depth:.9,groove:2.95,edge:.3},1,prefs.profile),...names.map((_,i)=>initial(i))]
  dialog('Приклади розмірів',note('Параметричні приклади. Внутрішні розміри не прив’язані до каталогу виробника.')+list.map((p,i)=>'<button class="choose" data-example="'+i+'">'+names[p.type]+' · '+[p.d,p.D,p.B].join(' × ')+' мм</button>').join(''))
  all('[data-example]').forEach(b=>b.onclick=()=>{dlg.close();choose(list[+b.dataset.example])})
 })
-on('reset',()=>choose(preset(v.type)))
+on('reset',()=>choose(initial(v.type)))
 on('unit',()=>{inch=!inch;panel();metrics();toast(inch?'Введення в дюймах. Креслення та експорт — у мм.':'Міліметри')})
 on('theme',()=>{
  dialog('Тема оформлення',['Креслярська','Світла','Темна'].map((s,i)=>'<button class="choose" data-theme-id="'+i+'">'+s+'</button>').join(''))
  all('[data-theme-id]').forEach(b=>b.onclick=()=>{theme=['blueprint','light','dark'][b.dataset.themeId];document.documentElement.dataset.theme=theme;dlg.close();try{localStorage.setItem('BLtheme',theme)}catch{}})
 })
-on('help',()=>dialog('BearingLab · Довідка',note('Обертайте модель мишею. Колесо змінює масштаб, Shift із перетягуванням зсуває модель. Подвійний клік відновлює вигляд. Виберіть окрему деталь унизу праворуч.')+note('Переріз проходить через вісь і центр першого тіла кочення. На вигляді 2D деталі показано умовно. Виріз, рознесення й анімація змінюють тільки перегляд. Рух ілюструє роботу сепаратора, без моделювання навантажень.')+note('Матова пластикова модель. На вкладці «Друк» є порядок складання для кожного типу. Друкуйте окремі деталі й перевіряйте посадку на зразках. Для С-кільця на вкладці «Сепаратор» або «Стопор» задайте зачеплення та зазори. Розрахунки міцності й ресурсу не виконуються.')+note('Ctrl+S зберігає проєкт .bl, Ctrl+O відкриває файл. Чернетка зберігається локально.')))
+on('help',()=>dialog('BearingLab · Довідка',note('Обертайте модель мишею. Колесо змінює масштаб, Shift із перетягуванням зсуває модель. Подвійний клік відновлює вигляд. Виберіть окрему деталь унизу праворуч.')+note('Переріз проходить через вісь і центр першого тіла кочення. На вигляді 2D деталі показано умовно. Виріз, рознесення й анімація змінюють тільки перегляд. Рух ілюструє роботу сепаратора, без моделювання навантажень.')+note('Вкладка «Принтер» зберігає спільні зазори в браузері. Зміна одного зазору оновлює тільки його. У файлі .bl лишаються розміри конкретної моделі. Кнопка «Застосувати всі до моделі» переносить зазори профілю у відкритий проєкт. На вкладці «Збірка» є порядок складання для кожного типу. Друкуйте окремі деталі й перевіряйте посадку на зразках. Для С-кільця на вкладці «Сепаратор» або «Стопор» задайте зачеплення та зазори. Розрахунки міцності й ресурсу не виконуються.')+note('Ctrl+S зберігає проєкт .bl, Ctrl+O відкриває файл. Чернетка зберігається локально.')))
 function fit(){view?.reset();scale=1;pan=[0,0];transform()}
 function transform(){const svg=$('sheet').firstElementChild;if(svg)svg.style.transform='translate('+pan[0]+'px,'+pan[1]+'px) scale('+scale+')'}
 function zoom(k){if(mode==='3d')view.zoom(k);else{scale=Math.min(8,Math.max(.4,scale*k));transform()}}
@@ -205,7 +254,7 @@ on('rename',()=>{
 on('save',()=>download(safe()+'.bl',JSON.stringify(doc(),null,2)))
 on('open',()=>{$('file').value='';$('file').click()})
 function load(data){
- const p={...extra,...data.params}
+ const p=normalizeFlags({...extra,...data.params})
  if(data.BearingLab!==1||!p||!Number.isInteger(p.type)||!names[p.type])throw Error()
  const params=preset(p.type)
  for(let k of Object.keys(params)){
@@ -244,10 +293,8 @@ on('export',()=>{
  const drawing=()=>['svg','dxf','dwg'].includes(format)
  const special=k=>['print','trial','balls','hardware','stops'].includes(k)
  function bed(){
-  if(['print','hardware'].includes(target.value)&&!m.install&&!m.lock)throw Error('Стопор вимкнено. На вкладці «Друк» застосуйте параметри друку або виберіть звичайну розкладку.')
   if(['print','hardware'].includes(target.value)&&m.install){
-   if(v.cage&&!m.clip)throw Error('Сепаратор без фіксації. На вкладці «Друк» застосуйте параметри друку.')
-   if(!m.install.ok)throw Error('Складання зі зміщенням не підтверджено. Перевірте вкладку «Друк».')
+   if(!m.install.ok)throw Error('Складання зі зміщенням не підтверджено. Перевірте вкладку «Збірка».')
   }
   return printBed(m,v,target.value)
  }
@@ -268,6 +315,10 @@ on('export',()=>{
    const count=solids(pack?.parts||get(),+$('qualitySel').value).reduce((a,g)=>a+g.idx.length/3,0)
    desc=count.toLocaleString('uk-UA')+' трикутників · мм. '+($('target').value==='all'&&!m.plain?'Для друку деталей окремо оберіть розкладку. ':$('target').value==='flat'?'Перевірте положення на столі та підтримки. ':'')+(format==='3mf'?'Файл містить геометрію без профілю принтера.':'STL не зберігає одиниць виміру.')
    if(pack)desc=pack.parts.length+' дет. · '+(pack.fits?'стіл 180 × 180 мм. ':'Потрібен більший стіл або кілька пластин. ')+(pack.parts.some(g=>g.stand)?'Після друку зріжте опори під кульками. ':'')+desc
+   if(['print','hardware'].includes(target.value)){
+    if(!v.snap&&(!m.install||v.cage))desc='Увага, осьову фіксацію вимкнено. '+desc
+    if(!v.cage&&!m.plain)desc='Комплект без сепаратора. '+desc
+   }
    if(target.value==='all')desc='Збірка для перегляду. Для друку виберіть комплект. '+desc
    }catch(e){desc=e.message;$('go').disabled=true}
   }

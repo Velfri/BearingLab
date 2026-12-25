@@ -1,26 +1,27 @@
+import {factory,applyProfile} from './profile.js'
 // The cage is built in its local frame with the continuous band at the bottom.
 // Each ball has two independent cantilevers with lead-ins and inward stops.
 const {sin,cos,sqrt,asin,PI,min,max,hypot,ceil}=Math
 const tau=2*PI
 export const hasBalls=t=>[0,1,4,6].includes(t)
 export const radial=t=>t===0||t===1||t===6
-export const locks={seat:.85,stop:1.8,band:2.35,slack:.32}
-export const extra={...locks,angle:25,source:0,snap:0,hook:.26,arm:1.04}
-export function fitPreset(p,source=p.source){
- if(p.type===5)return {...p,...locks,snap:1,shaft:max(.1,p.d-.45)}
+export const locks={seat:.85,stop:1.8,band:2.35,slack:factory.slack,seatFit:factory.seatFit,lidFit:factory.lidFit,endPlay:factory.endPlay}
+export const extra={...locks,air:factory.air,angle:25,source:0,snap:0,hook:.26,arm:1.04}
+export function fitPreset(p,source=p.source,profile=factory){
+ if(p.type===5)return applyProfile({...p,...locks,snap:1},profile)
  if([2,3].includes(p.type)){
   const web=min(3.5,p.ball*.72)
-  const D=p.P?p.D:max(p.D,Math.ceil(p.d+4*(p.ball/2+2.6)))
+  const D=p.P?p.D:max(p.D,Math.ceil(p.d+4*(p.ball/2+2.09+profile.roller+profile.seatFit)))
   const R=p.P?p.P/2:(D+p.d)/4
-  const limit=Math.floor(PI/(asin(min(1,(p.ball/2+.32)/R))+asin(min(1,.52/max(.1,R-web/2)))))
-  return {...p,...locks,snap:1,cage:1,wall:1.2,web,pocket:.32,gap:1.04,B:+(p.len+9.8).toFixed(4),D,n:max(3,min(p.n,limit))}
+  const limit=Math.floor(PI/(asin(min(1,(p.ball/2+profile.rollerPocket)/R))+asin(min(1,.52/max(.1,R-web/2)))))
+  return applyProfile({...p,...locks,snap:1,cage:1,wall:1.2,web,B:+(p.len+9.16+profile.slack+profile.rollerPocket).toFixed(4),D,n:max(3,min(p.n,limit))},profile)
  }
  const ready=source===1
- const q={...p,source,gap:ready?.72:1.04,pocket:ready?.25:.35}
+ const q=applyProfile({...p,source},profile)
  if(p.type===4){
   const web=p.ball+2.5
-  Object.assign(q,{...locks,snap:1,cage:1,wall:1.6,web})
-  if(!p.snap&&!p.P)q.D=max(p.D,Math.ceil(p.d+4*(web/2+3.6)))
+  Object.assign(q,applyProfile({...q,...locks,snap:1,cage:1,wall:1.6,web},profile))
+  if(!p.snap&&!p.P)q.D=max(p.D,Math.ceil(p.d+4*(web/2+3.05+profile.seatFit+profile.lidFit)))
  }
  if(radial(p.type)){
   Object.assign(q,{snap:1,cage:1,arm:1.04,hook:ready?.26:.3,web:min(2.8,p.ball*.4),wall:1.4})
@@ -103,8 +104,8 @@ export function clipMesh(c,point,quad,q){
 }
 // A single connected, breakaway cup. Only the small pole is attached.
 // The rest of the ball remains nominal and has an air gap above the cup.
-export function supported(g){
- const r=g.p[1][0],neck=min(.84,r*.24),lip=r*.78,air=.32
+export function supported(g,air=factory.air){
+ const r=g.p[1][0],neck=min(.84,r*.24),lip=r*.78
  const cut=-sqrt(r*r-neck*neck),low=-r-1.6
  const cup=x=>-sqrt((r+air)**2-x*x)
  const profile=[[0,low],[lip+.38,low],[lip+.38,cup(lip)-.38],[lip,cup(lip)]]
@@ -123,12 +124,12 @@ export function printBed(m,v,target='print'){
   if(!c)throw Error('Увімкніть защіпки.')
   const entry={...c,flip:false,crown:{...c.crown,sample:true},name:'Пробна защіпка',x:90-m.R,y:90,z:-c.crown.low}
   const parts=[entry]
-  if(!v.source)parts.push({...supported(m.parts.find(g=>g.group==='element')),x:90+v.ball+5,y:90,z:v.ball/2+1.6})
+  if(!v.source)parts.push({...supported(m.parts.find(g=>g.group==='element'),v.air),x:90+v.ball+5,y:90,z:v.ball/2+1.6})
   return {parts,w:v.ball*2+12,height:2*c.crown.b*sin(PI/v.n),fits:v.ball*2+12<170&&2*c.crown.b*sin(PI/v.n)<170}
  }
  const list=m.parts.filter(g=>target==='stops'?g.split:target==='balls'?g.group==='element':g.group!=='element'||!hasBalls(v.type)||(!v.source&&target!=='hardware'))
  const parts=list.map(g=>{
-  if(g.group==='element'&&hasBalls(v.type))return supported(g)
+  if(g.group==='element'&&hasBalls(v.type))return supported(g,v.air)
   // Turn the upper thrust washer and the second crown onto their flat bases.
   if(g.flip)return {...g,flip:false}
   if(m.thrust&&g.id==='outer'){

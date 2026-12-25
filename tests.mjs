@@ -106,3 +106,34 @@ for(const angle of [15,25,30,35]){
  }
 }
 assert.throws(()=>build({...preset(6),angle:60}))
+
+import {factory,parseProfile,encoded,normalizeFlags,applyProfile} from './src/profile.js'
+const custom={...factory,ball:.29,ready:.21,ballPocket:.37,roller:.25,rollerPocket:.33,air:.35,slack:.36,seatFit:.28,lidFit:.33,endPlay:.36,shaftFit:.55}
+assert.deepEqual(parseProfile(JSON.parse(encoded(custom))),custom)
+assert.throws(()=>parseProfile(JSON.parse(encoded({...factory,ball:-.1}))))
+assert.deepEqual(normalizeFlags({cage:.001,snap:.001}),{cage:0,snap:0})
+for(let i=0;i<names.length;i++){
+ const original=preset(i),v=applyProfile(original,custom),m=build(v)
+ assert.deepEqual(applyProfile(original,factory),original)
+ assert.deepEqual(applyProfile({...original,cage:0,snap:0},custom).cage,0)
+ const bed=printBed(m,v)
+ solids(bed.parts).forEach(validate)
+ if(m.roller){
+  assert.equal(v.gap,1)
+  assert.equal(v.pocket,.33)
+  assert.equal(v.endPlay,.36)
+ }else if(m.plain)assert.equal(v.shaft,v.d-.55)
+ else{
+  assert.equal(v.gap,1.16)
+  assert.equal(v.pocket,.37)
+  const ready=fitPreset(original,1,custom)
+  assert.equal(ready.gap,.84)
+  assert.equal(applyProfile(ready,custom,['ball']).gap,.84)
+  assert.notDeepEqual(bed.parts.find(x=>x.stand).p,printBed(build(original),original).parts.find(x=>x.stand).p)
+ }
+ if(m.lock){
+  assert.equal(v.slack,.36)
+  assert.equal(v.seatFit,.28)
+  if(!m.plain)assert(Math.abs(m.lock.overlap-(v.band-v.seat-custom.lidFit))<1e-6)
+ }
+}

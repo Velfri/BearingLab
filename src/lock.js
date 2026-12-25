@@ -5,12 +5,13 @@ const check=(ok,message)=>{if(!ok)throw Error(message)}
 export function cartridge(v,R,body){
  const {type,d,D,B,edge:e,stop,band,seat,slack}=v,H=B/2,F=D/2,A=d/2,r=v.ball/2
  const sleeve=type===5,thrust=type===4
- const lip=1.5,flange=1.6,fit=.25,groove=seat+fit
+ const lip=1.5,flange=1.6,fit=v.seatFit,groove=seat+fit
  const top=H-lip,low=top-stop-slack,cap=low-.3
  const U=sleeve?F:thrust?F-groove-1.8:R+r+v.gap/4
  const a=sleeve?F-seat:U+seat-band,b=a+band
  const split=(2*PI*(seat+.35)+2.6)/(a+b)
- const lock={a,b,split,low,top,U,cap,sleeve,overlap:band-seat-.3}
+ const lock={a,b,split,low,top,U,cap,sleeve,overlap:band-seat-(sleeve?.3:v.lidFit)}
+ check(lock.overlap>fit+.14,'Замале перекриття стопора. Зменште зазор або збільште ширину стопора.')
  check(e<=.65,'Для фіксатора зменште фаску до 0,65 мм або менше.')
  check(seat>=.55&&seat<=1.25&&band>=seat+1.1&&band<=3.6&&stop>=1.2&&stop<=3&&slack>=.2&&slack<=.7,'Перевірте стопор. Зачеплення 0,55–1,25 мм, товщина 1,2–3 мм, осьовий зазор 0,2–0,7 мм. Ширина має перевищувати зачеплення мінімум на 1,1 мм і не перевищувати 3,6 мм.')
  check(a>0&&split<.67&&a*sin(split)*2>2*PI*(seat+.12),'Замалий радіус для стискання стопора. Зменште зачеплення чи збільште діаметр.')
@@ -32,7 +33,7 @@ export function cartridge(v,R,body){
  const shell=[[F-e,-H],[F,-H+e],[F,H-e],[F-e,H],[U+e,H],[U,H-e],[U,top],[U+groove,top],[U+groove,low],[U,low]]
  if(thrust){
   const mid=(cap-H)/2,h=v.depth,g=v.groove,w=Math.sqrt(h*(2*g-h)),s=r+v.gap/4-h
-  const T=mid-s,Q=mid+s,V=U-.3
+  const T=mid-s,Q=mid+s,V=U-v.lidFit
   check(min(R-A,V-R)>max(w+e,r+.3,v.cage?v.web/2+.2:0),'Замало місця в обоймі. Збільште зовнішній діаметр або зменште ширину сепаратора.')
   check(T-h+H>=1.2&&T+H>2*e,'Збільште висоту для шайб і стопора.')
   body('inner','Нижня шайба з обоймою',[[A+e,-H],...shell,[U,T],[R+w,T,[R,T-h+g]],[R-w,T],[A+e,T],[A,T-e],[A,-H+e]])
@@ -40,8 +41,8 @@ export function cartridge(v,R,body){
   latch()
   return {lock,mid,thick:[T-h+H,cap-Q-h,F-U-groove]}
  }
- const floor=-H+flange,roof=cap-1.6,V=R-r-v.gap/4,X=A+.8,Y=U-.3
- const bottom=floor+.32,upper=roof-.32
+ const floor=-H+flange,roof=cap-1.6,V=R-r-v.gap/4,X=A+.8,Y=U-v.lidFit
+ const bottom=floor+v.endPlay,upper=roof-v.endPlay
  check(V-X>=1.2&&v.len>=1,'Потрібно більше місця для внутрішньої обойми або довший ролик.')
  const margin=(roof-floor-v.len-(v.cage?v.wall+v.pocket:0))/2
  check(margin>=.24,'Ролики з сепаратором не поміщаються між кришками. Збільште ширину або зменште довжину ролика.')

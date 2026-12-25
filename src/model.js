@@ -27,6 +27,7 @@ export function profilePoints(p,res=36){
 export function build(v){
  let {type:t,d,D,B,ball,n,P,gap,depth:h,groove:g,len,rows,edge:e,cage,pocket,web,wall,reach,shaft}=v
  const thrust=t===4,plain=t===5,roller=t===2||t===3,angular=t===6,dbl=t===1||angular,r=ball/2,A=d/2,F=D/2,H=B/2,R=P?P/2:(F+A)/2
+ fail(v.seatFit<.12||v.seatFit>.45||v.lidFit<.15||v.lidFit>.55||v.endPlay<.15||v.endPlay>.6||v.air<.12||v.air>.6,'Перевірте зазори у профілі принтера.')
  const locked=!!v.snap&&!radial(t)
  const alpha=angular?v.angle*PI/180:0
  const shift=(g-r)*sin(alpha),bias=(g-r)*(1-cos(alpha))
@@ -97,7 +98,7 @@ export function build(v){
  if(roller&&!locked)notes.push('Гладкі доріжки без бортів. Осьову фіксацію забезпечує корпус.')
  if(t===3&&len<3*ball)notes.push('Довжина голки менша за три діаметри.')
  const install=radial(t)?assembly(v,R):null
- if(install&&!install.ok)notes.push('Складання зі зміщенням не підтверджено. Перевірте вкладку «Друк».')
+ if(install&&!install.ok)notes.push('Складання зі зміщенням не підтверджено. Перевірте вкладку «Збірка».')
  if(install&&cage&&!v.snap)notes.push('Відкрита коронка без фіксації. Увімкніть защіпки на вкладці «Сепаратор».')
  const holes=[]
  for(const [j,z] of zs.entries()){

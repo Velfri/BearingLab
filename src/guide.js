@@ -1,4 +1,4 @@
-import {radial,hasBalls,fitPreset} from './print.js'
+import {hasBalls,fitPreset} from './print.js'
 export function sourceControl(v){
  return '<div class="sources">'+['Друкую кульки','Готові кульки'].map((s,i)=>'<button data-source="'+i+'" aria-pressed="'+(v.source===i)+'">'+s+'</button>').join('')+'</div>'
 }
@@ -12,12 +12,12 @@ function diagram(v,m){
  const ring=(x,lo,hi)=>circle(x,0,hi,'var(--ring)')+circle(x,0,lo,'var(--deep)')
  return '<svg role="img" aria-label="Зміщене вліво внутрішнє кільце, кульки у правій половині жолоба" class="install" viewBox="'+[-s*1.1,-s*1.1,2.2*s,2.2*s].join(' ')+'" stroke="currentColor" stroke-width="'+s*.01+'">'+ring(0,R+r+v.gap/4,s)+ring(-a.eccentric,v.d/2,R-r-v.gap/4)+balls+'</svg>'
 }
-export function guide(v,m,{mm,head,note,read}){
+export function guide(v,m,{mm,head,note,read},profile){
  const a=m?.install,c=m?.clip
  const ball=hasBalls(v.type),sleeve=v.type===5
  let html=ball?head('Кульки для складання')+sourceControl(v)+note(v.source?'Виміряйте готову кульку й задайте її діаметр у «Розмірах». У комплекті для друку кульок немає.':'Кожна кулька має опору. Зріжте перемичку, обробіть місце зрізу й перевірте діаметр у кількох напрямках.'):head('Пластик · FDM')
- html+='<button id="tunePrint">Застосувати параметри друку</button>'+note((ball?'Кнопка й зміна режиму відновлюють зазори.':sleeve?'Кнопка додає фланець, стопор і задає зазор на валу 0,45 мм.':'Кнопка додає кришку й стопор, відновлює зазори та узгоджує ширину з довжиною ролика.')+(radial(v.type)?' Для радіальних моделей вони також вмикають защіпки, відновлюють розміри лапок та за потреби зменшують кількість кульок.':''))
- const next=fitPreset(v)
+ html+='<button id="openPrinter">Зазори принтера</button><button id="tunePrint">Застосувати параметри друку</button>'+note(sleeve?'Підготовка вмикає фланець і стопор та підбирає вал за профілем.':'Підготовка застосовує зазори принтера, відновлює сепаратор і фіксацію. Можуть змінитися габарити й кількість тіл кочення.')
+ const next=fitPreset(v,v.source,profile)
  if(next.D!==v.D||next.B!==v.B||next.n!==v.n)html+=note('Після застосування параметрів друку отримаєте Ø'+mm(next.D)+' × '+mm(next.B)+(sleeve?'':', у ряду '+next.n+' шт.')+' Скасування через Ctrl+Z.')
  if(!m)return html
  if(!sleeve)html+=read(ball?'Кульок усього':'Роликів усього',v.n*m.zs.length+' × Ø'+mm(v.ball))+read(v.type===6?'Радіальний запас G/4':'Зазор на контакт',mm(v.gap/4))

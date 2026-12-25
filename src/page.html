@@ -2,9 +2,13 @@
 /*theme*/</style></head><body>
 <header><div class="logo" id="brand"></div><i></i><button id="rename" data-i="edit"><b id="title">Підшипник 01</b></button><span></span><button id="undo" title="Скасувати" data-i="undo"></button><button id="redo" title="Повторити" data-i="redo"></button><i></i><button id="theme" title="Тема оформлення" data-i="moon"></button><button id="help" title="Довідка" data-i="help"></button><button id="open" title="Відкрити .bl" data-i="folder"></button><button id="save" class="line" data-i="save" title="Зберегти проєкт"><em>Зберегти .bl</em></button><button id="export" class="primary" data-i="down">Експорт</button></header>
 <main><aside>
+<nav id="workspace" aria-label="Параметри"><button id="modelTab" data-i="cube" aria-pressed="true" aria-controls="design">Підшипник</button><button id="printerTab" data-i="tune" aria-pressed="false" aria-controls="printer">Принтер</button></nav>
+<div id="design" class="scrollPane">
 <section class="pick"><div class="heading">Тип підшипника <button id="examples">Приклади</button></div><button id="kind"></button></section>
 <section class="config"><div id="tabs"></div><div id="fields"></div><div id="errors" role="status"></div></section>
-<div class="bottom"><button id="reset" data-i="reset">Скинути</button><button id="unit">мм</button></div></aside>
+<div class="bottom"><button id="reset" data-i="reset">Скинути модель</button><button id="unit">мм</button></div></div>
+<section id="printer" class="scrollPane" hidden></section>
+</aside>
 <div id="right"><div id="stage">
 <div id="grid"></div><div id="shadow"></div>
 <canvas id="model"></canvas><div id="sheet" hidden></div>
