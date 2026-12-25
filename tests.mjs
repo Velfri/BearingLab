@@ -37,7 +37,7 @@ for(const change of [{n:50},{d:51},{groove:3},{wall:6},{web:12},{B:5},{P:27}]){
  assert.throws(()=>build({...preset(),...change}))
 }
 import {printBed,fitPreset} from './src/print.js'
-for(const type of [0,1,4])for(const source of [0,1]){
+for(const type of [0,1,4,6])for(const source of [0,1]){
  const v=fitPreset(preset(type),source),m=build(v)
  if(type!==4){
   assert(m.install.ok)
@@ -63,3 +63,46 @@ for(const type of [0,1,4])for(const source of [0,1]){
   }
  }
 }
+
+// Every print profile must be printable as individual solids on the same bed.
+for(let t=0;t<names.length;t++){
+ const v=preset(t),m=build(v),bed=printBed(m,v)
+ assert.ok(m.clip||m.lock)
+ assert(bed.fits)
+ const boxes=solids(bed.parts).map(item=>{
+  validate(item)
+  const ends=[0,1,2].map(i=>{
+   const a=item.pos.filter((_,j)=>j%3===i)
+   return [Math.min(...a),Math.max(...a)]
+  })
+  assert(Math.abs(ends[2][0])<1e-6)
+  assert(ends.every(([a,b])=>a>=-1e-6&&b<=180))
+  return ends
+ })
+ for(let i=0;i<boxes.length;i++)for(const b of boxes.slice(i+1))
+  assert(boxes[i].some(([lo,hi],j)=>hi+3.9<b[j][0]||lo>b[j][1]+3.9))
+ if(m.lock){
+  const {a,b,U,split,sleeve,overlap}=m.lock
+  assert(Math.abs((sleeve?U-a:b-U)-v.seat)<1e-6)
+  assert(overlap>.8&&2*a*Math.sin(split)>2*Math.PI*v.seat)
+  assert.equal(printBed(m,v,'stops').parts.length,1)
+  assert.throws(()=>build({...v,seat:1.8}))
+  assert.throws(()=>build({...v,slack:.1}))
+  assert(!build({...v,snap:0}).lock)
+ }
+}
+for(const angle of [15,25,30,35]){
+ const v={...preset(6),angle},m=build(v)
+ for(const ring of m.parts.slice(0,2)){
+  const centers=ring.p.map(p=>p[2]).filter(Boolean)
+  assert.equal(centers.length,2)
+  for(const [x,z] of centers){
+   const sign=ring.id==='inner'?1:-1
+   const dz=(v.rows/2-Math.abs(z))*sign
+   const dr=(x-m.R)*sign+v.gap/4
+   assert(Math.abs(Math.atan2(dz,dr)*180/Math.PI-angle)<1e-6)
+   assert(Math.abs(Math.hypot(dz,dr)-(v.groove-v.ball/2))<1e-6)
+  }
+ }
+}
+assert.throws(()=>build({...preset(6),angle:60}))

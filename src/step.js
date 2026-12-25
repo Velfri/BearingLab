@@ -64,7 +64,7 @@ export function stepFile(gs){
    }
    return edge(a,b)
   })
-  if(g.crown){
+  if(g.crown||g.split){
    const {pos,quads}=mesh(g,1)
    const xyz=i=>[pos[i*3]+g.x,pos[i*3+1]+g.y,pos[i*3+2]+g.z]
    for(const q of quads){

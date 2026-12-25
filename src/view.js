@@ -8,32 +8,17 @@ void main(){N=normalize(normalMatrix*normal);P=position;gl_Position=projectionMa
 `
 const fragmentShader=`
 varying vec3 N; varying vec3 P;
-uniform vec3 tint;uniform float ball;uniform float golden;uniform float dim;
-float strip(vec3 r,vec3 l,float w){
- float d=dot(r,normalize(l));
- return smoothstep(w-.055,w+.03,d);
-}
+uniform vec3 tint;
 void main(){
- vec3 n=normalize(N);vec3 r=reflect(vec3(0.,0.,-1.),n);
- float edge=pow(1.-abs(n.z),3.);
- float th=atan(P.y,P.x); float brush=sin(th*2.+.8)*.15+sin(th*6.-.32)*.065+sin(th*12.+2.)*.045;
- float mat=.43+.23*n.y+.22*n.z-.095*n.x;
- mat+=.22*smoothstep(-.05,.1,r.y)-.26*smoothstep(.4,.65,r.y);
- mat+=.26*strip(r,vec3(-.85,.5,.4),.68)+.28*strip(r,vec3(.84,.07,.52),.83);
- mat+=.16*strip(r,vec3(0.,-.6,.2),.74)+.24*edge;
- mat+=.32*strip(r,vec3(-.35,.65,.65),.88)+.34*strip(r,vec3(.57,.7,.4),.94);
+ vec3 n=normalize(N);
+ float key=max(dot(n,normalize(vec3(-.45,.62,.72))),0.);
+ float fill=max(dot(n,normalize(vec3(.7,-.26,.45))),0.);
+ float rim=pow(1.-abs(n.z),3.);
  float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
- mat+=brush*(1.-ball)*(.22+.86*abs(n.z))+.018*grain;
- if(ball>.5){
-  mat=.17+.32*(1.+n.y)+.17*n.z+.2*edge;
-  mat+=.29*strip(r,vec3(.9,.18,-.1),.9)+.37*strip(r,vec3(-.95,.22,.25),.79);
-  mat+=.6*strip(r,vec3(-.68,.7,.4),.92);
-  mat-=.17*smoothstep(-.55,-.45,r.y)*(1.-smoothstep(-.28,.05,r.y));
-  mat+=.17*strip(r,vec3(.42,-.7,.27),.82);
- }
- vec3 color=mat*tint+vec3(.035,.054,.078)*(1.-golden);
- color+=vec3(.3,.32,.34)*max(mat-.84,0.);
- gl_FragColor=vec4(color*dim,1.);
+ float layers=sin(P.z*31.416)*.012*(1.-smoothstep(.09,.22,fwidth(P.z)));
+ float light=.54+.36*key+.14*fill+.08*n.y+.022*grain+layers;
+ vec3 color=tint*light+vec3(.05,.065,.08)*rim+vec3(.044)*pow(key,6.);
+ gl_FragColor=vec4(color,1.);
 }
 `
 export function viewer(canvas){
@@ -53,13 +38,13 @@ export function viewer(canvas){
    let key=elt?'element':g.id
    let geo=cache.get(key)
    if(!geo){
-    const {pos,idx}=mesh(g,1,cut&&ring&&filter==='all')
+    const {pos,idx}=mesh(g,1,cut&&ring&&!g.split&&filter==='all')
     const base=new T.BufferGeometry()
     base.setAttribute('position',new T.Float32BufferAttribute(pos,3));base.setIndex(idx)
     geo=toCreasedNormals(base,.48);base.dispose();cache.set(key,geo)
    }
-   const tint=cage?[1.36,.84,.32]:elt?[.91,1.,1.13]:[.88,.98,1.09]
-   const material=new T.ShaderMaterial({uniforms:{tint:{value:new T.Vector3(...tint)},ball:{value:elt&&!model.roller?1:0},golden:{value:cage?1:0},dim:{value:1}},vertexShader,fragmentShader})
+   const tint=g.split?[1,.52,.17]:cage?[1.09,.75,.21]:elt?[1.02,1.01,.95]:g.group==='inner'?[.34,.85,.82]:g.id==='lid'?[.24,.63,.69]:[.21,.76,.78]
+   const material=new T.ShaderMaterial({uniforms:{tint:{value:new T.Vector3(...tint)}},vertexShader,fragmentShader})
    const part=new T.Mesh(geo,material)
    part.userData.g=g
    root.add(part)
@@ -74,9 +59,9 @@ export function viewer(canvas){
    renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.setSize(width,height,false);canvas.dataset.w=width;canvas.dataset.h=height
   }
   const chosen=model.parts.find(g=>g.id===filter)
-  const D=chosen?Math.max(...chosen.p.map(p=>p[0]))*2:v.D
+  const D=chosen?Math.max(...chosen.p.map(p=>p[0]))*2:v.D+(model.lock?.sleeve?4:0)
   const B=chosen?Math.max(...chosen.p.map(p=>p[1]))-Math.min(...chosen.p.map(p=>p[1])):v.B
-  const exp=explode&&!chosen&&!model.plain
+  const exp=explode&&!chosen&&(!model.plain||model.lock)
   space=Math.max((D+1)*height/width/.85,(Math.cos(tilt)*D+Math.sin(tilt)*(B+(exp?1.9*v.B:0)))/.76,D/.93)/zoom
   const W=space*width/height
   Object.assign(cam,{left:-W/2-offX*W,right:W/2-offX*W,top:space/2+offY*space,bottom:-space/2+offY*space})
@@ -88,8 +73,9 @@ export function viewer(canvas){
    const g=part.userData.g
    part.visible=!chosen||g===chosen
    if(!part.visible)continue
-   const a=chosen?angle:g.group==='element'||g.group==='cage'?orbit:g.group==='inner'?angle:0
-   const delta=exp?v.B*(g.group==='outer'?.95:g.group==='inner'?-.95:g.group==='cage'?(g.flip?.55:-.55):.17):0
+   const a=chosen?angle:g.group==='element'||g.group==='cage'?orbit:g.group==='inner'&&!model.thrust||model.thrust&&g.id==='outer'?angle:0
+   const stage=g.split?1.24:g.id==='lid'?.72:g.id==='sleeve'?-.5:model.roller&&model.lock?({outer:-1,inner:-.36,cage:0,element:.32}[g.group]):null
+   const delta=exp?v.B*(stage??(g.group==='outer'?.95:g.group==='inner'?-.95:g.group==='cage'?(g.flip?.55:-.55):.17)):0
    const z=chosen?(g.flip?1:-1)*(Math.max(...g.p.map(p=>p[1]))+Math.min(...g.p.map(p=>p[1])))/2:g.z+delta
    part.position.set(chosen?0:g.x*Math.cos(a)-g.y*Math.sin(a),chosen?0:g.x*Math.sin(a)+g.y*Math.cos(a),z)
    part.rotation.z=g.group==='element'&&!chosen?-angle*model.R/v.ball:a

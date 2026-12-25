@@ -1,3 +1,4 @@
+import {splitMesh} from './lock.js'
 import {clipMesh} from './print.js'
 import earcut from 'earcut'
 import {profilePoints,TAU} from './model.js'
@@ -15,7 +16,8 @@ export function mesh(g,q=1,cut=false){
   if(a.length===4)quads.push(a)
   for(let j=1;j<a.length-1;j++)idx.push(a[0],a[j],a[j+1])
  }
- if(g.crown?.clip){
+ if(g.split)splitMesh(g,point,quad,q)
+ else if(g.crown?.clip){
   clipMesh(g.crown,point,quad,q)
   if(g.flip)for(let i=0;i<pos.length;i+=3){pos[i+1]*=-1;pos[i+2]*=-1}
  }else if(g.crown){

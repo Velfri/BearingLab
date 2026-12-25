@@ -2,12 +2,26 @@
 // Each ball has two independent cantilevers with lead-ins and inward stops.
 const {sin,cos,sqrt,asin,PI,min,max,hypot,ceil}=Math
 const tau=2*PI
-export const hasBalls=t=>[0,1,4].includes(t)
-export const radial=t=>t===0||t===1
-export const extra={source:0,snap:0,hook:.26,arm:1.04}
+export const hasBalls=t=>[0,1,4,6].includes(t)
+export const radial=t=>t===0||t===1||t===6
+export const locks={seat:.85,stop:1.8,band:2.35,slack:.32}
+export const extra={...locks,angle:25,source:0,snap:0,hook:.26,arm:1.04}
 export function fitPreset(p,source=p.source){
+ if(p.type===5)return {...p,...locks,snap:1,shaft:max(.1,p.d-.45)}
+ if([2,3].includes(p.type)){
+  const web=min(3.5,p.ball*.72)
+  const D=p.P?p.D:max(p.D,Math.ceil(p.d+4*(p.ball/2+2.6)))
+  const R=p.P?p.P/2:(D+p.d)/4
+  const limit=Math.floor(PI/(asin(min(1,(p.ball/2+.32)/R))+asin(min(1,.52/max(.1,R-web/2)))))
+  return {...p,...locks,snap:1,cage:1,wall:1.2,web,pocket:.32,gap:1.04,B:+(p.len+9.8).toFixed(4),D,n:max(3,min(p.n,limit))}
+ }
  const ready=source===1
  const q={...p,source,gap:ready?.72:1.04,pocket:ready?.25:.35}
+ if(p.type===4){
+  const web=p.ball+2.5
+  Object.assign(q,{...locks,snap:1,cage:1,wall:1.6,web})
+  if(!p.snap&&!p.P)q.D=max(p.D,Math.ceil(p.d+4*(web/2+3.6)))
+ }
  if(radial(p.type)){
   Object.assign(q,{snap:1,cage:1,arm:1.04,hook:ready?.26:.3,web:min(2.8,p.ball*.4),wall:1.4})
   q.n=min(q.n,capacity(q))
@@ -22,12 +36,12 @@ export function capacity(v){
  return min(100,Math.floor(PI/t)+1,Math.floor(PI/fingers))
 }
 export function assembly(v,R){
- const r=v.ball/2,h=v.depth,off=v.gap/4,s=r+off-h
+ const r=v.ball/2,h=v.depth,off=v.gap/4,bias=v.type===6?(v.groove-r)*(1-cos(PI*v.angle/180)):0,s=r+off+bias-h
  const pitch=2*asin(min(1,(v.ball+.45)/(2*R)))
- const entry=R-h+off-.25,entryAngle=v.n%2?0:pitch/2
+ const entry=R+s-r-.25,entryAngle=v.n%2?0:pitch/2
  const eccentric=2*s-.45
  const opening=hypot(entry*cos(entryAngle)+eccentric,entry*sin(entryAngle))-(R-s)-r
- const span=pitch*(v.n-1),capture=h-off
+ const span=pitch*(v.n-1),capture=h-off-bias
  const nearest=max(entry,R*cos(pitch))
  const neighbor=hypot(nearest-R*cos(pitch),R*sin(pitch))-v.ball
  const ok=span<=PI&&neighbor>=.12&&opening>=.2&&capture>.25&&entry>r&&eccentric>0&&off>=.08
@@ -112,12 +126,18 @@ export function printBed(m,v,target='print'){
   if(!v.source)parts.push({...supported(m.parts.find(g=>g.group==='element')),x:90+v.ball+5,y:90,z:v.ball/2+1.6})
   return {parts,w:v.ball*2+12,height:2*c.crown.b*sin(PI/v.n),fits:v.ball*2+12<170&&2*c.crown.b*sin(PI/v.n)<170}
  }
- const list=m.parts.filter(g=>target==='balls'?g.group==='element':g.group!=='element'||!hasBalls(v.type)||(!v.source&&target!=='hardware'))
+ const list=m.parts.filter(g=>target==='stops'?g.split:target==='balls'?g.group==='element':g.group!=='element'||!hasBalls(v.type)||(!v.source&&target!=='hardware'))
  const parts=list.map(g=>{
   if(g.group==='element'&&hasBalls(v.type))return supported(g)
   // Turn the upper thrust washer and the second crown onto their flat bases.
   if(g.flip)return {...g,flip:false}
-  if(m.thrust&&g.id==='outer')return {...g,p:m.parts[0].p}
+  if(m.thrust&&g.id==='outer'){
+   const p=g.p.map(([x,z],i)=>{
+    const c=g.p[(i+g.p.length-1)%g.p.length][2]
+    return c?[x,-z,[c[0],-c[1]]]:[x,-z]
+   }).reverse()
+   return {...g,p}
+  }
   return g
  }).sort((a,b)=>radius(b)-radius(a))
  const pad=4
