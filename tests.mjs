@@ -36,3 +36,30 @@ for(let i=0;i<names.length;i++){
 for(const change of [{n:50},{d:51},{groove:3},{wall:6},{web:12},{B:5},{P:27}]){
  assert.throws(()=>build({...preset(),...change}))
 }
+import {printBed,fitPreset} from './src/print.js'
+for(const type of [0,1,4])for(const source of [0,1]){
+ const v=fitPreset(preset(type),source),m=build(v)
+ if(type!==4){
+  assert(m.install.ok)
+  assert(m.clip.clearance>=v.pocket-.02)
+  assert.equal(m.clip.opening,v.ball-2*v.hook)
+  assert(m.clip.slot>2*v.hook)
+  assert(!build({...v,n:v.n+1,cage:0}).install.ok)
+ }
+ for(const target of ['print','hardware',...(!source?['balls']:[]),...(m.clip?['trial']:[])]){
+  const bed=printBed(m,v,target),list=solids(bed.parts)
+  assert(bed.fits)
+  assert.equal(list.filter(p=>p.g.stand).length,source||target==='hardware'?0:target==='trial'?1:v.n*m.zs.length)
+  for(const g of list){
+   validate(g)
+   assert(Math.abs(Math.min(...g.pos.filter((_,i)=>i%3===2)))<1e-6)
+   assert(g.pos.every(x=>x>=-1e-6&&x<=180))
+  }
+  if(type===0&&['print','trial'].includes(target)&&process.argv.includes('--samples')){
+   const base='../BL-'+(source?'ready':'printed')
+   fs.writeFileSync(base+'-'+target+'.3mf',mf(list,false))
+   fs.writeFileSync(base+'.bl',JSON.stringify({BearingLab:1,name:source?'Готові кульки':'Друковані кульки',params:v},null,2))
+   console.log(base,target,list.length,list.reduce((a,g)=>a+g.idx.length/3,0))
+  }
+ }
+}

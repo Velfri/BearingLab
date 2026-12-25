@@ -1,3 +1,4 @@
+import {clipMesh} from './print.js'
 import earcut from 'earcut'
 import {profilePoints,TAU} from './model.js'
 const {cos,sin,PI,ceil,max,min}=Math
@@ -14,7 +15,10 @@ export function mesh(g,q=1,cut=false){
   if(a.length===4)quads.push(a)
   for(let j=1;j<a.length-1;j++)idx.push(a[0],a[j],a[j+1])
  }
- if(g.crown){
+ if(g.crown?.clip){
+  clipMesh(g.crown,point,quad,q)
+  if(g.flip)for(let i=0;i<pos.length;i+=3){pos[i+1]*=-1;pos[i+2]*=-1}
+ }else if(g.crown){
   const {n,angle,a,b,base,low,reach}=g.crown
   for(let i=0;i<n;i++)for(let high of [false,true]){
    const left=i*TAU/n+(high?angle:-angle),right=high?(i+1)*TAU/n-angle:i*TAU/n+angle
@@ -57,8 +61,8 @@ export function mesh(g,q=1,cut=false){
    idx.push(hi[a],hi[b],hi[c],lo[a],lo[c],lo[b])
   }
  }else{
-  const ps=profilePoints(g.p,g.group==='element'?20*q:28*q)
-  const steps=(g.group==='element'?40:144)*q, start=cut?-.08:0,end=cut?TAU*.745:TAU
+  const ps=profilePoints(g.p,g.stand?32*q:g.group==='element'?20*q:28*q)
+  const steps=(g.stand?64:g.group==='element'?40:144)*q, start=cut?-.08:0,end=cut?TAU*.745:TAU
   const ring=t=>ps.map(([r,z])=>polar(r,t,z))
   const first=ring(start)
   let last=first
@@ -94,7 +98,7 @@ export function select(m,target){
   return m.parts.map(g=>{
    const r=max(...g.p.map(p=>p[0]))
    if(left+2*r>width){top+=h+4;left=h=0}
-   const entry={...g,x:left+r,y:top+r,z:-min(...g.p.map(p=>p[1]))}
+   const entry={...g,flip:false,x:left+r,y:top+r,z:-min(...g.p.map(p=>p[1]))}
    left+=2*r+4;h=max(h,2*r);return entry
   })
  }

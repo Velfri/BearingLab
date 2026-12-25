@@ -111,3 +111,11 @@ dialog .primary{width:100%;height:39px;margin-top:12px}
 @media(max-width:850px){#rename,header i,#save em,#views em{display:none}.metric small{white-space:normal}#ax{display:none}#transport{left:12px;transform:none}#selectBox{right:12px}#toolbar{left:12px;right:12px;top:12px}.tools{right:12px}.dock button{padding:0 8px}aside{width:310px}}
 @media(max-width:710px){body{height:100dvh}body>header{height:51px;padding:0 8px}.logo{font-size:17px;gap:5px}.logo svg{width:25px}.primary{padding:0 9px}header button:not(.primary):not(.line),header .line{padding:0 5px}#undo,#redo,#help{display:none}header .line{margin:0;border:0}main{flex-direction:column-reverse}#right{flex:none;height:45dvh}#stage{min-height:0}aside{flex:1;width:100%;border:none}#transport,#selectBox{bottom:7px;font-size:11px;min-height:30px}#selectBox{max-width:38%}#transport{padding-right:6px;left:7px}#toolbar{top:7px;left:7px;right:7px}.dock{padding:2px}.dock button{min-height:25px;font-size:11px}.dock svg{width:15px}.tools{right:7px}.tools button{width:25px}footer{padding:7px 0}.metric{padding:0 7px}.metric b{font-size:16px}.metric small{font-size:10px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.metric span{font-size:10px}#kind{min-height:48px;margin-top:4px}.pick{padding:5px 14px 9px}.config{padding-top:10px}h3{margin:14px 0 6px}.bottom{padding:6px 14px}#tabs{gap:21px}#sheet svg{height:71%}#sheet{height:100%}#status{font-size:12px;width:85%}dialog{padding:12px}#fields{padding-bottom:4px}#views button{padding:0 6px}}
 @media(max-width:385px){.logo{font-size:15px}#export svg{display:none}#save{padding:0 4px}#transport button{padding:0 5px}#tabs{gap:12px}}
+
+#tabs{gap:8px;justify-content:space-between}
+.sources{display:flex;padding:3px;background:var(--deep);border-radius:8px;margin:10px 0}
+.sources button{flex:1;font-size:12px;padding:9px 3px;color:var(--muted);border-radius:6px}
+.sources [aria-pressed=true]{color:var(--accent);background:var(--field);box-shadow:0 0 0 1px var(--edge) inset}
+#tunePrint{width:100%;border:1px solid var(--edge);padding:11px 5px;color:var(--accent);font-size:13px}
+.install{display:block;margin:12px auto;width:66%;background:var(--deep);border-radius:10px}
+@media(max-width:370px){#tabs button{font-size:11px}}

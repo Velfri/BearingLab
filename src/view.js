@@ -89,8 +89,8 @@ export function viewer(canvas){
    part.visible=!chosen||g===chosen
    if(!part.visible)continue
    const a=chosen?angle:g.group==='element'||g.group==='cage'?orbit:g.group==='inner'?angle:0
-   const delta=exp?v.B*(g.group==='outer'?.95:g.group==='inner'?-.95:g.group==='cage'?-.37:.17):0
-   const z=chosen?-(Math.max(...g.p.map(p=>p[1]))+Math.min(...g.p.map(p=>p[1])))/2:g.z+delta
+   const delta=exp?v.B*(g.group==='outer'?.95:g.group==='inner'?-.95:g.group==='cage'?(g.flip?.55:-.55):.17):0
+   const z=chosen?(g.flip?1:-1)*(Math.max(...g.p.map(p=>p[1]))+Math.min(...g.p.map(p=>p[1])))/2:g.z+delta
    part.position.set(chosen?0:g.x*Math.cos(a)-g.y*Math.sin(a),chosen?0:g.x*Math.sin(a)+g.y*Math.cos(a),z)
    part.rotation.z=g.group==='element'&&!chosen?-angle*model.R/v.ball:a
   }

@@ -28,7 +28,7 @@ export function shapes(m,v,mode,filter='all'){
     for(let k of [1,-1]){
      let pts=profilePoints(g.p)
      if(g.crown){
-      const c=g.crown,high=k<0&&c.n%2?c.reach:c.base
+      const c=g.crown,high=k<0&&c.n%2&&!c.clip?c.reach:c.base
       pts=[[a,c.low],[b,c.low],[b,high],[a,high]]
      }
      if(g.plate&&(k>0||v.n%2===0)){
@@ -36,7 +36,7 @@ export function shapes(m,v,mode,filter='all'){
       add(g.id+'-edge'+k,pts.map(([r,z])=>[z,-k*(r===a?a:l)]))
       pts=pts.map(([r,z])=>[r===a?u:b,z])
      }
-     add(g.id+'-half'+k,pts.map(([r,z])=>[z+g.z,-k*r]))
+     add(g.id+'-half'+k,pts.map(([r,z])=>[(g.flip?-z:z)+g.z,-k*r]))
     }
    }
   }

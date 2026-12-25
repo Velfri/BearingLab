@@ -1,11 +1,13 @@
+import {extra,assembly,fitPreset,radial,catches} from './print.js'
 export const TAU=2*Math.PI
 const {cos,sin,asin,acos,sqrt,abs,max,min,PI}=Math
 export const names=['Кульковий','Дворядний кульковий','Циліндричний','Голчастий','Упорний кульковий','Втулка ковзання']
 export const sub=['Радіальний · один ряд','Радіальний · два ряди','Ролики без бортів','Довгі тонкі ролики','Осьове навантаження','Суцільна втулка']
 export const slugs=['ball','double','roller','needle','thrust','sleeve']
 export function preset(type=0){
- return Object.assign({type,d:25,D:52,B:15,ball:8,n:10,P:0,gap:.12,depth:1.3,groove:4.24,len:9,rows:10,edge:.4,cage:1,pocket:.2,wall:1.1,web:2.3,reach:1.6,shaft:24.9},
+ const p=Object.assign({...extra,type,d:25,D:52,B:15,ball:8,n:10,P:0,gap:.12,depth:1.3,groove:4.24,len:9,rows:10,edge:.4,cage:1,pocket:.2,wall:1.1,web:2.3,reach:1.6,shaft:24.9},
  [{},{B:24,ball:7,n:12,groove:3.74,depth:1.1,rows:11,wall:.95,web:2},{ball:7,len:10,n:13,web:3.5,reach:3},{d:24,D:38,B:21,ball:3,len:16,n:24,web:1.55,reach:6,wall:.8,pocket:.15},{B:16,ball:7,n:12,depth:1.2,groove:3.75,web:9.3,wall:1.6},{D:32,B:30,cage:0}][type])
+ return radial(type)||type===4?fitPreset(p):p
 }
 const fail=(v,t)=>{if(v)throw Error(t)}
 export const num=n=>Number(n.toFixed(4)).toLocaleString('uk-UA',{maximumFractionDigits:4,useGrouping:false})
@@ -83,6 +85,9 @@ export function build(v){
  if(min(...thick)<.6)notes.push('Стінка під доріжкою тонша за 0,6 мм.')
  if(roller)notes.push('Гладкі доріжки без бортів. Осьову фіксацію забезпечує корпус.')
  if(t===3&&len<3*ball)notes.push('Довжина голки менша за три діаметри.')
+ const install=radial(t)?assembly(v,R):null
+ if(install&&!install.ok)notes.push('Складання зі зміщенням не підтверджено. Перевірте вкладку «Друк».')
+ if(install&&cage&&!v.snap)notes.push('Відкрита коронка без фіксації. Увімкніть защіпки на вкладці «Сепаратор».')
  const holes=[]
  for(const [j,z] of zs.entries()){
   for(let k=0;k<n;k++){
@@ -102,10 +107,19 @@ export function build(v){
   }else{
    fail(web>=2*s-.04,'Сепаратор торкається кілець. Зменште радіальну ширину.')
    const low=-L-pocket-wall,base=-L-pocket
-   fail(z+low<=-H||z+reach>=H||reach<=0||dbl&&rows+low<=L+pocket,'Мало місця для сепаратора. Змініть ширину підшипника, крок рядів або розміри сепаратора.')
+   const snap=radial(t)&&v.snap
+   fail(-abs(z)+low<=-H||!snap&&(z+reach>=H||reach<=0||dbl&&rows+low<=L+pocket),'Мало місця для сепаратора. Змініть ширину підшипника, крок рядів або розміри сепаратора.')
    const p=body('cage-'+(j+1),'Сепаратор '+(j+1),[[a,low],[b,low],[b,reach],[a,reach]],0,0,z,'cage')
    p.crown={a,b,low,base,reach,n,angle:asin((r+pocket)/R)}
+   if(snap){
+    const clip=catches(v,R,p.crown)
+    fail(clip.tip>=(dbl?rows/2-.15:H-.15),'Защіпки виходять за габарити. Збільште ширину або крок рядів.')
+    p.crown.clip=clip;p.crown.reach=clip.tip
+    p.flip=dbl&&j===1
+    p.p[2][1]=p.p[3][1]=clip.tip
+    p.name='Сепаратор із защіпками '+(j+1)
+   }
   }
  }
- return {parts,R,gap,space,thick,notes,zs,plain,thrust,roller}
+ return {parts,R,gap,space,thick,notes,zs,plain,thrust,roller,install,clip:parts.find(g=>g.crown?.clip)?.crown.clip}
 }

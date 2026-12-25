@@ -1,3 +1,5 @@
+import {hasBalls,radial,fitPreset,extra,printBed} from './print.js'
+import {sourceControl,guide} from './guide.js'
 import {build,preset,slugs,names,sub,TAU,num} from './model.js'
 import {viewer} from './view.js'
 import {shapes,toSvg} from './drawing.js'
@@ -34,7 +36,7 @@ function dialog(title,html){
 }
 on('close',()=>dlg.close())
 dlg.onclick=e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)dlg.close()}}
-const defs={d:['Отвір','d',.5],D:['Зовнішній Ø','D',1],B:['Ширина','B',.5],P:['Коло центрів','Dₘ',.5],ball:['Діаметр кульки','Dᵥ',.1],n:['Кількість у ряду','Z',1],gap:['Радіальний зазор','G',.01],depth:['Глибина жолоба','h',.05],groove:['Радіус жолоба','R',.01],edge:['Фаска 45°','C',.05],rows:['Крок рядів','A',.5],len:['Довжина','L',.5],shaft:['Вал','Ø',.01],wall:['Товщина основи','',.1],reach:['Виступ від центра','',.1],web:['Ширина по радіусу','',.1],pocket:['Зазор кишені','',.01]}
+const defs={hook:['Виступ зачепа','',.01],arm:['Товщина лапки','',.05],d:['Отвір','d',.5],D:['Зовнішній Ø','D',1],B:['Ширина','B',.5],P:['Коло центрів','Dₘ',.5],ball:['Діаметр кульки','Dᵥ',.1],n:['Кількість у ряду','Z',1],gap:['Радіальний зазор','G',.01],depth:['Глибина жолоба','h',.05],groove:['Радіус жолоба','R',.01],edge:['Фаска 45°','C',.05],rows:['Крок рядів','A',.5],len:['Довжина','L',.5],shaft:['Вал','Ø',.01],wall:['Товщина основи','',.1],reach:['Виступ від центра','',.1],web:['Ширина по радіусу','',.1],pocket:['Зазор кишені','',.01]}
 const head=s=>'<h3>'+s+'</h3>',note=s=>'<p class="helper">'+s+'</p>',read=(s,x)=>'<div class="read">'+s+'<b>'+x+'</b></div>'
 const toggle=(label,id,state)=>'<label class="field">'+label+'<input type="checkbox" class="switch" id="'+id+'" '+(state?'checked':'')+'></label>'
 function field(k){
@@ -61,22 +63,30 @@ function panel(){
  $('kind').innerHTML=pict(t)+'<div>'+names[t]+'<small>'+sub[t]+'</small></div>'+icon('chev')
  $('unit').textContent=units()
  const tabs=t===5?['Розміри','Посадка']:['Розміри','Зазори','Сепаратор']
+ if(hasBalls(t))tabs.push('Друк')
  $('tabs').innerHTML=tabs.map((s,i)=>'<button data-tab="'+i+'" class="'+(i===tab?'active':'')+'">'+s+'</button>').join('')
- all('[data-tab]').forEach(b=>b.onclick=()=>{tab=+b.dataset.tab;panel()})
+ all('[data-tab]').forEach(b=>b.onclick=()=>{tab=+b.dataset.tab;panel();document.querySelector('aside').scrollTop=0})
  let html=''
  if(!tab){
   html=head('Габарити')+fields('d','D','B')
   if(t===5)html+=fields('edge','shaft')
-  else html+=head(roller?t===3?'Голки':'Ролики':'Кульки')+field('ball')+(roller?field('len'):'')+field('n')+(t===1?field('rows'):'')
+  else html+=head(roller?t===3?'Голки':'Ролики':'Кульки')+(roller?'':sourceControl(v))+field('ball')+(roller?field('len'):'')+field('n')+(t===1?field('rows'):'')
   if(t!==5)html+=toggle('Автоматичне коло центрів','auto',!v.P)+(v.P?field('P'):read('Діаметр кола',mm((v.d+v.D)/2)))
  }else if(tab===1){
   if(t===5)html=head('Вал і втулка')+fields('d','shaft')+note('Вал враховано лише для обчислення зазору. У модель входить тільки втулка.')
   else html=head('Внутрішній зазор')+field('gap')+note('Повний '+(t===4?'осьовий хід шайби':'радіальний хід кільця')+' для ідеальної геометрії. У центрованій моделі проміжок у кожному контакті дорівнює G / 4.')+head('Кромки та доріжки')+field('edge')+(roller?'':fields('depth','groove')+note('При зміні діаметра кульки глибина й радіус жолоба змінюються пропорційно.'))
- }else{
+ }else if(tab===3){html=guide(v,m,{mm,head,note,read})}else{
   html=head(t===4?'Плоский сепаратор':'Корончастий сепаратор')+toggle('Додати до збірки','cage',v.cage)
-  if(v.cage)html+=fields('pocket','web','wall')+(t===4?'':field('reach'))+note(t===4?'Кишені — наскрізні круглі отвори в кільцевій пластині.':'Основа з одного боку ряду. Виступ задає висоту пальців над центрами тіл кочення.')
+  if(v.cage){
+   if(radial(t))html+=toggle('Защіпки на кульках','snap',v.snap)
+   html+=fields('pocket','web','wall')
+   if(radial(t)&&v.snap){
+    html+=fields('arm','hook')+note('Дві пружні лапки на кожну кульку. Виступ звужує вхід кишені з обох боків.')
+    if(m?.clip)html+=read('Вхід між зачепами',mm(m.clip.opening))
+   }else html+=t===4?note('Кишені — наскрізні отвори в кільцевій пластині.'):field('reach')+note('Відкриті пальці розділяють тіла кочення без осьової фіксації.')
+  }
  }
- if(m){
+ if(m&&tab!==3){
   html+='<div id="ok"><header>'+icon('check')+'Геометрію побудовано</header>'
   if(t===5)html+=read('Товщина стінки',mm(m.thick[0]))+read('Діаметральний зазор',mm(m.gap))
   else if(tab===1)html+=read(t===4?'Стінка шайби':'Стінка зсередини',mm(m.thick[0]))+(t===4?'':read('Стінка зовні',mm(m.thick[1])))+read('Проміжок на контакт',mm(v.gap/4))
@@ -84,6 +94,14 @@ function panel(){
   html+='</div>'
  }
  $('fields').innerHTML=html
+ function tune(i){
+  const old=v.n
+  record();v=fitPreset(v,i);flags.filter='all';refresh()
+  toast('Параметри друку застосовано.'+(v.n!==old?' Кульок у ряду '+old+' → '+v.n+'.':''))
+ }
+ for(const b of all('[data-source]'))b.onclick=()=>{if(+b.dataset.source!==v.source||radial(v.type)&&!v.snap)tune(+b.dataset.source)}
+ if($('tunePrint'))on('tunePrint',()=>tune(v.source))
+ if($('snap'))$('snap').onchange=e=>{set('snap',+e.target.checked);refresh()}
  if($('auto'))$('auto').onchange=e=>{set('P',e.target.checked?0:(v.d+v.D)/2);refresh()}
  if($('cage'))$('cage').onchange=e=>{set('cage',+e.target.checked);refresh()}
  for(const el of all('input[data-key]')){
@@ -142,7 +160,7 @@ on('kind',()=>{
  all('[data-type]').forEach(b=>b.onclick=()=>{dlg.close();const t=+b.dataset.type;if(t!==v.type)choose(cache[t]||preset(t))})
 })
 on('examples',()=>{
- let list=[{...preset(),d:8,D:22,B:7,ball:4,n:8,groove:2.12,depth:.65,web:1.2,wall:.6,pocket:.1,reach:.8,edge:.2},...names.map((_,i)=>preset(i))]
+ let list=[fitPreset({...preset(),d:12,D:28,B:10,ball:5.5,n:6,depth:.9,groove:2.95,edge:.3},1),...names.map((_,i)=>preset(i))]
  dialog('Приклади розмірів',note('Параметричні приклади. Внутрішні розміри не прив’язані до каталогу виробника.')+list.map((p,i)=>'<button class="choose" data-example="'+i+'">'+names[p.type]+' · '+[p.d,p.D,p.B].join(' × ')+' мм</button>').join(''))
  all('[data-example]').forEach(b=>b.onclick=()=>{dlg.close();choose(list[+b.dataset.example])})
 })
@@ -182,11 +200,11 @@ on('rename',()=>{
 on('save',()=>download(safe()+'.bl',JSON.stringify(doc(),null,2)))
 on('open',()=>{$('file').value='';$('file').click()})
 function load(data){
- const p=data.params
+ const p={...extra,...data.params}
  if(data.BearingLab!==1||!p||!Number.isInteger(p.type)||!names[p.type])throw Error()
  const params=preset(p.type)
  for(let k of Object.keys(params)){
-  const x=p[k];if(!Number.isFinite(x)||x<0||x>2000||k==='cage'&&![0,1].includes(x))throw Error()
+  const x=p[k];if(!Number.isFinite(x)||x<0||x>2000||['cage','source','snap'].includes(k)&&![0,1].includes(x))throw Error()
   params[k]=x
  }
  build(params)
@@ -206,26 +224,49 @@ on('export',()=>{
  play(false)
  const fmts=['3mf','stl','step','svg','dxf','dwg']
  dialog('Експорт підшипника','<div id="formats">'+fmts.map(f=>'<button data-f="'+f+'">'+f.toUpperCase()+'</button>').join('')+'</div><label for="target">Склад моделі</label><select id="target">'+$('part').innerHTML+'<option value="flat">Розкладка деталей</option></select><div id="quality"><label for="qualitySel">Сітка для друку</label><select id="qualitySel"><option value="1">Стандартна</option><option value="2">Висока деталізація</option></select></div><div id="projection"><label for="drawing">Проєкція</label><select id="drawing"><option value="front">Вигляд спереду</option><option value="section">Осьовий переріз</option></select></div><p id="desc"></p><button class="primary" id="go"></button>')
- $('target').value=flags.filter
+ const target=$('target'),isKit=hasBalls(v.type)
+ const printing=()=>['3mf','stl'].includes(format)
+ const opt=(k,title)=>target.add(new Option(title,k),0)
+ if(isKit){
+  target.querySelector('[value=flat]').textContent='Усі деталі без опор'
+  if(!v.source){opt('balls','Тільки кульки на опорах');opt('hardware',v.cage?'Кільця й сепаратор':'Кільця')}
+  if(m.clip)opt('trial','Пробна защіпка'+(v.source?'':' + одна кулька'))
+  opt('print','Для друку · '+(v.source?'без кульок':'з кульками на опорах'))
+ }
+ target.value=isKit&&printing()&&flags.filter==='all'?'print':flags.filter
  $('drawing').value=mode==='section'?'section':'front'
  const drawing=()=>['svg','dxf','dwg'].includes(format)
- const get=()=>select(m,$('target').value)
+ const special=k=>['print','trial','balls','hardware'].includes(k)
+ function bed(){
+  if(['print','hardware'].includes(target.value)&&m.install){
+   if(v.cage&&!m.clip)throw Error('Сепаратор без фіксації. На вкладці «Друк» застосуйте параметри друку.')
+   if(!m.install.ok)throw Error('Складання зі зміщенням не підтверджено. Перевірте вкладку «Друк».')
+  }
+  return printBed(m,v,target.value)
+ }
+ const get=()=>special(target.value)?bed().parts:select(m,target.value)
  function sync(){
   const flat=drawing()
-  $('target').lastElementChild.hidden=flat
-  if(flat&&$('target').value==='flat')$('target').value='all'
+  if(!printing()&&special(target.value)||flat&&target.value==='flat')target.value='all'
+  for(const o of target.options)o.hidden=special(o.value)?!printing():o.value==='flat'&&flat
+  $('go').disabled=false
   $('quality').hidden=flat||format==='step';$('projection').hidden=!flat
   for(let b of all('[data-f]'))b.classList.toggle('active',b.dataset.f===format)
   let desc=''
   if(flat)desc='Контури в міліметрах без розмірних ліній. На вигляді спереду сепаратор показано умовно. Для профілю доріжок оберіть переріз.'
   else if(format==='step')desc='STEP AP214 · окремі тверді тіла у мм. Кільця, жолоби й кульки мають аналітичні поверхні. Корончастий сепаратор має плоскі грані.'
   else{
-   const count=solids(get(),+$('qualitySel').value).reduce((a,g)=>a+g.idx.length/3,0)
+   try{
+   const pack=special(target.value)?bed():null
+   const count=solids(pack?.parts||get(),+$('qualitySel').value).reduce((a,g)=>a+g.idx.length/3,0)
    desc=count.toLocaleString('uk-UA')+' трикутників · мм. '+($('target').value==='all'&&!m.plain?'Для друку деталей окремо оберіть розкладку. ':$('target').value==='flat'?'Перевірте положення на столі та підтримки. ':'')+(format==='3mf'?'Файл містить геометрію без профілю принтера.':'STL не зберігає одиниць виміру.')
+   if(pack)desc=pack.parts.length+' дет. · '+(pack.fits?'стіл 180 × 180 мм. ':'Потрібен більший стіл або кілька пластин. ')+(pack.parts.some(g=>g.stand)?'Після друку зріжте опори під кульками. ':'')+desc
+   if(target.value==='all'&&isKit)desc='Збірка для перегляду. Для друку виберіть комплект. '+desc
+   }catch(e){desc=e.message;$('go').disabled=true}
   }
   $('desc').textContent=desc;$('go').innerHTML=icon('down')+'Завантажити '+format.toUpperCase()
  }
- for(let b of all('[data-f]'))b.onclick=()=>{format=b.dataset.f;sync()}
+ for(let b of all('[data-f]'))b.onclick=()=>{const back=!printing();format=b.dataset.f;if(isKit&&back&&printing()&&target.value==='all')target.value='print';sync()}
  $('target').onchange=$('qualitySel').onchange=sync;sync()
  on('go',async()=>{
   const f=format,k=$('target').value,projection=$('drawing').value,quality=+$('qualitySel').value,btn=$('go')
@@ -255,6 +296,12 @@ try{view=viewer($('model'))}catch{mode='front';document.querySelector('[data-mod
 try{
  const last=localStorage.getItem('BearingLab1')
  theme=localStorage.getItem('BLtheme')||theme;document.documentElement.dataset.theme=theme
- if(last){load(JSON.parse(last));undo=[]}
+ if(last){
+  const saved=JSON.parse(last)
+  load(saved);undo=[]
+  if(radial(v.type)&&saved.params.snap===undefined){
+   tab=3;toast('Відкрито попередній проєкт. Застосуйте параметри друку для защіпок.')
+  }
+ }
 }catch{}
 refresh()
