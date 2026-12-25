@@ -1,0 +1,260 @@
+import {build,preset,slugs,names,sub,TAU,num} from './model.js'
+import {viewer} from './view.js'
+import {shapes,toSvg} from './drawing.js'
+import {stepFile} from './step.js'
+import {cad} from './cad.js'
+import {solids,select} from './mesh.js'
+import {mf,stl} from './meshfiles.js'
+import {icon} from './icons.js'
+const $=id=>document.getElementById(id),all=q=>[...document.querySelectorAll(q)],on=(id,fn)=>$(id).onclick=fn
+const dlg=document.querySelector('dialog'),body=$('content')
+let v=preset(),m,view,tab=0,mode='3d',inch=false,theme='blueprint',undo=[],redo=[],run=false,direction=1,time=0,fileName='Підшипник 01'
+let flags={filter:'all',cut:false,explode:false},timer,scale=1,pan=[0,0],format='3mf'
+const cache={}
+const units=()=>inch?'in':'мм',value=x=>num(inch?x/25.4:x),mm=x=>value(x)+' '+units()
+function toast(t){clearTimeout(timer);$('toast').textContent=t;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,3500)}
+function pict(t,brand=false){
+ const n=t===3?18:t===1?12:t===0?9:8
+ let svg='<svg viewBox="-26 -26 52 52" stroke="currentColor" stroke-width="'+(brand?2.8:1.8)+'" fill="none">'
+ const c=(r,x=0,y=0,fill='none')=>'<circle r="'+r+'" cx="'+x+'" cy="'+y+'" fill="'+fill+'"/>'
+ if(t===4)return svg+'<path d="M-22 -14h44v5h-44zM-22 9h44v5h-44z"/>'+[-15,0,15].map(x=>c(5,x)).join('')+'</svg>'
+ if(t===5)return svg+'<ellipse cy="-10" rx="19" ry="9"/><ellipse cy="-10" rx="11" ry="4"/><path d="M-19 -10v21a19 9 0 0 0 38 0v-21"/></svg>'
+ svg+=c(23)+c(9)
+ if(!brand)svg+=c(20.5)+c(11.5)
+ for(let j=0;j<n;j++){
+  const a=j*TAU/n
+  svg+=t===2||t===3?'<rect transform="rotate('+j*360/n+')" x="'+(t===2?-3:-1.55)+'" y="13" width="'+(t===2?6:3.1)+'" height="6" rx=".8"/>':t===1?c(1.7,14*Math.cos(a),14*Math.sin(a))+c(1.7,18*Math.cos(a),18*Math.sin(a)):c(brand?3.2:3.6,16*Math.cos(a),16*Math.sin(a),brand?'var(--accent)':'none')
+ }
+ return svg+'</svg>'
+}
+$('brand').innerHTML=pict(0,true)+'BearingLab'
+for(const b of all('[data-i]')){b.insertAdjacentHTML('afterbegin',icon(b.dataset.i));if(b.title)b.setAttribute('aria-label',b.title)}
+function dialog(title,html){
+ document.querySelector('dialog h2').textContent=title;body.innerHTML=html;dlg.showModal()
+}
+on('close',()=>dlg.close())
+dlg.onclick=e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)dlg.close()}}
+const defs={d:['Отвір','d',.5],D:['Зовнішній Ø','D',1],B:['Ширина','B',.5],P:['Коло центрів','Dₘ',.5],ball:['Діаметр кульки','Dᵥ',.1],n:['Кількість у ряду','Z',1],gap:['Радіальний зазор','G',.01],depth:['Глибина жолоба','h',.05],groove:['Радіус жолоба','R',.01],edge:['Фаска 45°','C',.05],rows:['Крок рядів','A',.5],len:['Довжина','L',.5],shaft:['Вал','Ø',.01],wall:['Товщина основи','',.1],reach:['Виступ від центра','',.1],web:['Ширина по радіусу','',.1],pocket:['Зазор кишені','',.01]}
+const head=s=>'<h3>'+s+'</h3>',note=s=>'<p class="helper">'+s+'</p>',read=(s,x)=>'<div class="read">'+s+'<b>'+x+'</b></div>'
+const toggle=(label,id,state)=>'<label class="field">'+label+'<input type="checkbox" class="switch" id="'+id+'" '+(state?'checked':'')+'></label>'
+function field(k){
+ const [title,sym,delta]=defs[k],label=k==='ball'&&[2,3].includes(v.type)?'Діаметр ролика':k==='gap'&&v.type===4?'Осьовий зазор':k==='B'&&v.type===4?'Висота':k==='wall'&&v.type===4?'Товщина':title
+ const unit=k==='n'?'':units(),mult=unit==='in'?25.4:1
+ return '<div class="field"><label for="v_'+k+'">'+label+' <b>'+sym+'</b></label><div class="control"><button data-k="'+k+'" data-d="-1" aria-label="Зменшити '+label+'">'+icon('minus')+'</button><input type="number" inputmode="decimal" id="v_'+k+'" data-key="'+k+'" step="any" value="'+ +(v[k]/mult).toFixed(6)+'">'+(unit?'<small>'+unit+'</small>':'')+'<button data-k="'+k+'" data-d="1" aria-label="Збільшити '+label+'">'+icon('plus')+'</button></div></div>'
+}
+const fields=(...keys)=>keys.map(field).join('')
+function record(){undo.push({...v});if(undo.length>80)undo.shift();redo=[]}
+function history(a,b){if(!a.length)return;b.push(v);v=a.pop();tab=0;flags.filter='all';refresh()}
+on('undo',()=>history(undo,redo));on('redo',()=>history(redo,undo))
+function set(k,x){
+ const lo=k==='n'?3:['edge','gap','P','depth'].includes(k)?0:.001
+ x=Math.max(lo,Math.min(k==='n'?100:2000,k==='n'?Math.round(x):+x.toFixed(6)))
+ if(!Number.isFinite(x)||x===v[k])return
+ record()
+ if(k==='ball'&&![2,3].includes(v.type)){
+  v.groove=+(v.groove*x/v.ball).toFixed(6);v.depth=+(v.depth*x/v.ball).toFixed(6)
+ }
+ v[k]=x;flags.filter='all'
+}
+function panel(){
+ const t=v.type,roller=[2,3].includes(t)
+ $('kind').innerHTML=pict(t)+'<div>'+names[t]+'<small>'+sub[t]+'</small></div>'+icon('chev')
+ $('unit').textContent=units()
+ const tabs=t===5?['Розміри','Посадка']:['Розміри','Зазори','Сепаратор']
+ $('tabs').innerHTML=tabs.map((s,i)=>'<button data-tab="'+i+'" class="'+(i===tab?'active':'')+'">'+s+'</button>').join('')
+ all('[data-tab]').forEach(b=>b.onclick=()=>{tab=+b.dataset.tab;panel()})
+ let html=''
+ if(!tab){
+  html=head('Габарити')+fields('d','D','B')
+  if(t===5)html+=fields('edge','shaft')
+  else html+=head(roller?t===3?'Голки':'Ролики':'Кульки')+field('ball')+(roller?field('len'):'')+field('n')+(t===1?field('rows'):'')
+  if(t!==5)html+=toggle('Автоматичне коло центрів','auto',!v.P)+(v.P?field('P'):read('Діаметр кола',mm((v.d+v.D)/2)))
+ }else if(tab===1){
+  if(t===5)html=head('Вал і втулка')+fields('d','shaft')+note('Вал враховано лише для обчислення зазору. У модель входить тільки втулка.')
+  else html=head('Внутрішній зазор')+field('gap')+note('Повний '+(t===4?'осьовий хід шайби':'радіальний хід кільця')+' для ідеальної геометрії. У центрованій моделі проміжок у кожному контакті дорівнює G / 4.')+head('Кромки та доріжки')+field('edge')+(roller?'':fields('depth','groove')+note('При зміні діаметра кульки глибина й радіус жолоба змінюються пропорційно.'))
+ }else{
+  html=head(t===4?'Плоский сепаратор':'Корончастий сепаратор')+toggle('Додати до збірки','cage',v.cage)
+  if(v.cage)html+=fields('pocket','web','wall')+(t===4?'':field('reach'))+note(t===4?'Кишені — наскрізні круглі отвори в кільцевій пластині.':'Основа з одного боку ряду. Виступ задає висоту пальців над центрами тіл кочення.')
+ }
+ if(m){
+  html+='<div id="ok"><header>'+icon('check')+'Геометрію побудовано</header>'
+  if(t===5)html+=read('Товщина стінки',mm(m.thick[0]))+read('Діаметральний зазор',mm(m.gap))
+  else if(tab===1)html+=read(t===4?'Стінка шайби':'Стінка зсередини',mm(m.thick[0]))+(t===4?'':read('Стінка зовні',mm(m.thick[1])))+read('Проміжок на контакт',mm(v.gap/4))
+  else html+=read('Між сусідніми тілами',mm(m.space))+read('Мін. стінка кільця',mm(Math.min(...m.thick)))
+  html+='</div>'
+ }
+ $('fields').innerHTML=html
+ if($('auto'))$('auto').onchange=e=>{set('P',e.target.checked?0:(v.d+v.D)/2);refresh()}
+ if($('cage'))$('cage').onchange=e=>{set('cage',+e.target.checked);refresh()}
+ for(const el of all('input[data-key]')){
+  const k=el.dataset.key
+  el.onchange=()=>{if(el.value!=='')set(k,el.valueAsNumber*(inch&&k!=='n'?25.4:1));refresh()}
+  el.onkeydown=e=>{if(e.key==='Enter')el.blur();if(e.key==='Escape'){el.value=v[k]/(inch&&k!=='n'?25.4:1);el.blur()}}
+ }
+ for(const b of all('[data-k]'))b.onclick=()=>{let k=b.dataset.k;set(k,v[k]+defs[k][2]*Number(b.dataset.d));refresh()}
+}
+function metrics(){
+ let info=[['dia','Отвір',mm(v.d)],['ruler','Габарити',value(v.D)+' × '+mm(v.B)],['orbit',v.type===5?'Стінка':'Тіла кочення',v.type===5?mm((v.D-v.d)/2):v.n*(v.type===1?2:1)+' шт.'],['tune',v.type===4?'Осьовий зазор':v.type===5?'Зазор на валу':'Радіальний зазор',mm(m?.gap||0)]]
+ $('stats').innerHTML=info.map(([i,l,t])=>'<div class="metric"><small>'+icon(i)+l+'</small><b>'+(m?t.slice(0,t.lastIndexOf(' ')):'—')+'</b> <span>'+(m?t.split(' ').at(-1):'')+'</span></div>').join('')
+}
+function play(on){
+ run=!!(on&&mode==='3d'&&m)
+ $('play').innerHTML=icon(run?'pause':'play')
+ if(run){time=performance.now();requestAnimationFrame(tick)}
+}
+function tick(now){if(run){view.rotate(TAU*direction*Number($('rpm').value)*Math.min(120,now-time)/60000);time=now;requestAnimationFrame(tick)}}
+function show(rebuilt=false){
+ const solid=mode==='3d'
+ $('model').hidden=!solid;$('sheet').hidden=solid;$('shadow').hidden=!solid||flags.explode||!m
+ $('views').hidden=!solid;$('transport').hidden=!solid||!m;$('ax').hidden=!solid
+ $('cut').disabled=flags.filter!=='all';$('explode').disabled=flags.filter!=='all'||v.type===5
+ for(let b of all('[data-mode]'))b.classList.toggle('active',b.dataset.mode===mode)
+ for(let k of ['cut','explode'])$(k).classList.toggle('active',flags[k])
+ if(!solid){
+  play(false);$('sheet').innerHTML=m?toSvg(shapes(m,v,mode,flags.filter),v,mode,flags.filter==='all'):''
+  transform()
+ }else if(m&&!rebuilt)view.configure(flags)
+}
+function refresh(){
+ let error=''
+ try{m=build(v)}catch(e){m=null;error=e.message;play(false)}
+ $('errors').textContent=error||m.notes.join(' ')
+ $('status').hidden=!!m;$('status').textContent=error
+ $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
+ $('export').disabled=!m;$('part').disabled=!m
+ if(!m||!m.parts.some(g=>g.id===flags.filter))flags.filter='all'
+ $('part').innerHTML='<option value="all">Уся збірка</option>'+(m?m.parts.map(g=>'<option value="'+g.id+'">'+g.name+'</option>').join(''):'')
+ $('part').value=flags.filter
+ $('title').textContent=fileName
+ panel();metrics()
+ if(view)view.rebuild(m,v,flags)
+ $('model').style.opacity=m?1:0
+ show(true)
+ try{if(m)localStorage.setItem('BearingLab1',JSON.stringify(doc()))}catch{}
+}
+function doc(){return {BearingLab:1,name:fileName,params:v}}
+function choose(p){
+ cache[v.type]=v;record();v={...p};tab=0;flags={filter:'all',cut:false,explode:false};play(false);fit();refresh()
+ document.querySelector('aside').scrollTop=0
+}
+on('kind',()=>{
+ dialog('Тип підшипника','<div class="catalog">'+names.map((s,i)=>'<button class="sample '+(v.type===i?'active':'')+'" data-type="'+i+'">'+pict(i)+s+'<small>'+sub[i]+'</small></button>').join('')+'</div>')
+ all('[data-type]').forEach(b=>b.onclick=()=>{dlg.close();const t=+b.dataset.type;if(t!==v.type)choose(cache[t]||preset(t))})
+})
+on('examples',()=>{
+ let list=[{...preset(),d:8,D:22,B:7,ball:4,n:8,groove:2.12,depth:.65,web:1.2,wall:.6,pocket:.1,reach:.8,edge:.2},...names.map((_,i)=>preset(i))]
+ dialog('Приклади розмірів',note('Параметричні приклади. Внутрішні розміри не прив’язані до каталогу виробника.')+list.map((p,i)=>'<button class="choose" data-example="'+i+'">'+names[p.type]+' · '+[p.d,p.D,p.B].join(' × ')+' мм</button>').join(''))
+ all('[data-example]').forEach(b=>b.onclick=()=>{dlg.close();choose(list[+b.dataset.example])})
+})
+on('reset',()=>choose(preset(v.type)))
+on('unit',()=>{inch=!inch;panel();metrics();toast(inch?'Введення в дюймах. Креслення та експорт — у мм.':'Міліметри')})
+on('theme',()=>{
+ dialog('Тема оформлення',['Креслярська','Світла','Темна'].map((s,i)=>'<button class="choose" data-theme-id="'+i+'">'+s+'</button>').join(''))
+ all('[data-theme-id]').forEach(b=>b.onclick=()=>{theme=['blueprint','light','dark'][b.dataset.themeId];document.documentElement.dataset.theme=theme;dlg.close();try{localStorage.setItem('BLtheme',theme)}catch{}})
+})
+on('help',()=>dialog('BearingLab · Довідка',note('Обертайте модель мишею. Колесо змінює масштаб, Shift із перетягуванням зсуває модель. Подвійний клік відновлює вигляд. Виберіть окрему деталь унизу праворуч.')+note('Переріз проходить через вісь і центр першого тіла кочення. На вигляді 2D деталі показано умовно. Виріз, рознесення й анімація змінюють тільки перегляд. Рух ілюструє роботу сепаратора, без моделювання навантажень.')+note('Для друку виберіть розкладку, перевірте зазори й орієнтацію в слайсері. Потрібне окреме складання. Замкнені доріжки можуть вимагати спеціального способу монтажу. Розрахунки міцності й ресурсу не виконуються.')+note('Ctrl+S зберігає проєкт .bl, Ctrl+O відкриває файл. Чернетка зберігається локально.')))
+function fit(){view?.reset();scale=1;pan=[0,0];transform()}
+function transform(){const svg=$('sheet').firstElementChild;if(svg)svg.style.transform='translate('+pan[0]+'px,'+pan[1]+'px) scale('+scale+')'}
+function zoom(k){if(mode==='3d')view.zoom(k);else{scale=Math.min(8,Math.max(.4,scale*k));transform()}}
+on('fit',fit);on('plus',()=>zoom(1.2));on('minus',()=>zoom(1/1.2))
+on('toggle',()=>{$('grid').hidden=!$('grid').hidden;$('toggle').classList.toggle('active',!$('grid').hidden)})
+on('play',()=>play(!run));on('rev',()=>{direction*=-1;$('rev').classList.toggle('active',direction<0)})
+for(const k of ['cut','explode'])on(k,()=>{flags[k]=!flags[k];show()})
+for(const b of all('[data-mode]'))b.onclick=()=>{mode=b.dataset.mode;fit();show()}
+$('part').onchange=()=>{flags.filter=$('part').value;fit();show()}
+const sh=$('sheet')
+sh.onwheel=e=>{e.preventDefault();zoom(Math.exp(-.0013*e.deltaY))}
+sh.onpointerdown=e=>sh.setPointerCapture(e.pointerId)
+sh.onpointermove=e=>{if(sh.hasPointerCapture(e.pointerId)){pan[0]+=e.movementX;pan[1]+=e.movementY;transform()}}
+sh.ondblclick=fit
+function download(name,data){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));a.download=name
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+const safe=()=>fileName.replace(/[\\/:*?"<>|]/g,'-')
+on('rename',()=>{
+ dialog('Назва проєкту','<input id="newName" maxlength="46"><button id="accept" class="primary">Готово</button>')
+ $('newName').value=fileName;$('newName').select()
+ on('accept',()=>{fileName=$('newName').value.trim()||'BearingLab';dlg.close();refresh()})
+ $('newName').onkeydown=e=>{if(e.key==='Enter')$('accept').click()}
+})
+on('save',()=>download(safe()+'.bl',JSON.stringify(doc(),null,2)))
+on('open',()=>{$('file').value='';$('file').click()})
+function load(data){
+ const p=data.params
+ if(data.BearingLab!==1||!p||!Number.isInteger(p.type)||!names[p.type])throw Error()
+ const params=preset(p.type)
+ for(let k of Object.keys(params)){
+  const x=p[k];if(!Number.isFinite(x)||x<0||x>2000||k==='cage'&&![0,1].includes(x))throw Error()
+  params[k]=x
+ }
+ build(params)
+ fileName=typeof data.name==='string'?data.name.slice(0,46):'BearingLab'
+ choose(params)
+}
+async function openFile(f){if(!f)return;try{if(f.size>30000)throw Error();load(JSON.parse(await f.text()))}catch{toast('Не вдалося відкрити проєкт BearingLab.')}}
+$('file').onchange=e=>openFile(e.target.files[0])
+window.ondragover=e=>e.preventDefault()
+window.ondrop=e=>{e.preventDefault();if(!dlg.open)openFile(e.dataTransfer.files[0])}
+window.onkeydown=e=>{
+ if(dlg.open||['SELECT','INPUT'].includes(e.target.tagName))return
+ const action=(e.ctrlKey||e.metaKey)?({s:'save',o:'open',z:e.shiftKey?'redo':'undo',y:'redo'})[e.key.toLowerCase()]:e.code==='Space'?'play':null
+ if(action){e.preventDefault();$(action).click()}
+}
+on('export',()=>{
+ play(false)
+ const fmts=['3mf','stl','step','svg','dxf','dwg']
+ dialog('Експорт підшипника','<div id="formats">'+fmts.map(f=>'<button data-f="'+f+'">'+f.toUpperCase()+'</button>').join('')+'</div><label for="target">Склад моделі</label><select id="target">'+$('part').innerHTML+'<option value="flat">Розкладка деталей</option></select><div id="quality"><label for="qualitySel">Сітка для друку</label><select id="qualitySel"><option value="1">Стандартна</option><option value="2">Висока деталізація</option></select></div><div id="projection"><label for="drawing">Проєкція</label><select id="drawing"><option value="front">Вигляд спереду</option><option value="section">Осьовий переріз</option></select></div><p id="desc"></p><button class="primary" id="go"></button>')
+ $('target').value=flags.filter
+ $('drawing').value=mode==='section'?'section':'front'
+ const drawing=()=>['svg','dxf','dwg'].includes(format)
+ const get=()=>select(m,$('target').value)
+ function sync(){
+  const flat=drawing()
+  $('target').lastElementChild.hidden=flat
+  if(flat&&$('target').value==='flat')$('target').value='all'
+  $('quality').hidden=flat||format==='step';$('projection').hidden=!flat
+  for(let b of all('[data-f]'))b.classList.toggle('active',b.dataset.f===format)
+  let desc=''
+  if(flat)desc='Контури в міліметрах без розмірних ліній. На вигляді спереду сепаратор показано умовно. Для профілю доріжок оберіть переріз.'
+  else if(format==='step')desc='STEP AP214 · окремі тверді тіла у мм. Кільця, жолоби й кульки мають аналітичні поверхні. Корончастий сепаратор має плоскі грані.'
+  else{
+   const count=solids(get(),+$('qualitySel').value).reduce((a,g)=>a+g.idx.length/3,0)
+   desc=count.toLocaleString('uk-UA')+' трикутників · мм. '+($('target').value==='all'&&!m.plain?'Для друку деталей окремо оберіть розкладку. ':$('target').value==='flat'?'Перевірте положення на столі та підтримки. ':'')+(format==='3mf'?'Файл містить геометрію без профілю принтера.':'STL не зберігає одиниць виміру.')
+  }
+  $('desc').textContent=desc;$('go').innerHTML=icon('down')+'Завантажити '+format.toUpperCase()
+ }
+ for(let b of all('[data-f]'))b.onclick=()=>{format=b.dataset.f;sync()}
+ $('target').onchange=$('qualitySel').onchange=sync;sync()
+ on('go',async()=>{
+  const f=format,k=$('target').value,projection=$('drawing').value,quality=+$('qualitySel').value,btn=$('go')
+  btn.disabled=true;btn.textContent='Готую файл…'
+  try{
+   await new Promise(r=>setTimeout(r,30))
+   if(!dlg.open||btn!==$('go')||format!==f||k!==$('target').value)return
+   let output
+   if(drawing()){
+    const paths=shapes(m,v,projection,k)
+    output=f==='svg'?toSvg(paths,v,projection):cad(paths,f==='dwg')
+   }else{
+    const items=get()
+    if(f==='step')output=stepFile(items)
+    else{
+     const list=solids(items,quality)
+     output=f==='3mf'?mf(list,k==='all'):stl(list)
+    }
+   }
+   download(safe()+'-'+slugs[v.type]+'-'+k+(drawing()?'-'+projection:'')+'.'+f,output)
+   dlg.close()
+  }catch(e){$('desc').textContent='Помилка експорту. '+e.message;console.error(e)}
+  finally{btn.disabled=false;btn.textContent='Завантажити '+format.toUpperCase()}
+ })
+})
+try{view=viewer($('model'))}catch{mode='front';document.querySelector('[data-mode="3d"]').disabled=true;toast('Для 3D потрібен WebGL 2. Експорт доступний.')}
+try{
+ const last=localStorage.getItem('BearingLab1')
+ theme=localStorage.getItem('BLtheme')||theme;document.documentElement.dataset.theme=theme
+ if(last){load(JSON.parse(last));undo=[]}
+}catch{}
+refresh()
